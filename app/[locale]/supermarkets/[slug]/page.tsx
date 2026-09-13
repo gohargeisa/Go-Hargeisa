@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { ShoppingCart, MapPin, Phone as PhoneIcon, Smartphone, ShoppingBag } from "lucide-react";
+import { ShoppingCart, MapPin, Phone as PhoneIcon, ShoppingBag } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { localeAlternates } from "@/lib/i18n/alternates";
 import { getCityServiceBySlug, getCityServicesGroupedByCategory } from "@/lib/data/city-services";
@@ -32,44 +32,22 @@ import { MobileBookingBar } from "@/components/shared/mobile-booking-bar";
 // changes infrequently, so ISR beats rendering on every request.
 export const revalidate = 3600;
 
-// The official Waafi Market customer app — verified to exist at this exact
-// package ID (Google Play page loads, real "Waafi Market" listing, not the
-// separate "Waafi Market Seller" app). Never invented; hardcoded here
-// rather than in the DB since it's the one genuinely static fact about a
-// specific third-party app listing, not business data that changes.
-const WAAFI_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.waafimarket.userapp";
-
-/**
- * Waafi Market's real, verified location — cross-checked against two
- * independent public sources (both put it on Jigjiga Yar Road, Hargeisa).
- * Display-only, same override-without-a-DB-write pattern already used for
- * Lavender Café/Flowers — city_services has no generic `address` text
- * column, and no precise coordinates were verified, so this is text only;
- * the map/coords below correctly stay unset rather than guessed.
- */
-const WAAFI_MARKET_ADDRESS: Record<Locale, string> = {
-  en: "Jigjiga Yar Road, Hargeisa, Somaliland",
-  ar: "طريق جيجيغا يار، هرجيسا، صوماليلاند",
-  so: "Jidka Jigjiga Yar, Hargeysa, Somaliland",
-};
-
 /**
  * Supermarket store page — a dedicated route (like /flowers/[slug]) rather
- * than a bespoke storefront component (like Flormar/Pinnacle): Waafi Market
- * currently has no verified logo, hero photo, hours, or product catalog, so
- * a from-scratch storefront would be mostly empty chrome. This route
- * instead assembles the SAME shared components the generic
- * /city-services/[slug] page already uses (HotelHeaderTop, ProductsSection
- * + EmptyState, LocationMapSection, ReviewsSection, PartnerStatusSection),
- * plus the handful of things genuinely specific to a supermarket
- * (Shop Products / Get Directions / Contact hero CTAs, an official-app
- * section). Reads the exact same `city_services` row and real `products`
- * table the generic page and universal cart already use — no new listing
- * type, no new cart/checkout system. See lib/config/categories: the
- * `supermarket` category (target_table='city_services',
- * schema_org_type='GroceryStore') already existed, dormant, before this
- * page — only activated (is_active/supports_products/supports_gallery),
- * never redesigned.
+ * than a bespoke storefront component (like Flormar/Pinnacle): a generic
+ * supermarket listing may have no verified logo, hero photo, hours, or
+ * product catalog yet, so a from-scratch storefront would be mostly empty
+ * chrome. This route instead assembles the SAME shared components the
+ * generic /city-services/[slug] page already uses (HotelHeaderTop,
+ * ProductsSection + EmptyState, LocationMapSection, ReviewsSection,
+ * PartnerStatusSection), plus the handful of things genuinely specific to a
+ * supermarket (Shop Products / Get Directions / Contact hero CTAs). Reads
+ * the exact same `city_services` row and real `products` table the generic
+ * page and universal cart already use — no new listing type, no new
+ * cart/checkout system. See lib/config/categories: the `supermarket`
+ * category (target_table='city_services', schema_org_type='GroceryStore')
+ * already existed, dormant, before this page — only activated
+ * (is_active/supports_products/supports_gallery), never redesigned.
  */
 export async function generateMetadata({
   params: { locale, slug },
@@ -102,7 +80,6 @@ export default async function SupermarketDetailPage({
   const tp = await getTranslations("products");
   const tl = await getTranslations("listings");
   const tNav = await getTranslations("nav");
-  const thome = await getTranslations("home");
 
   const [myReview, isFavorited, allGroups, products] = await Promise.all([
     getMyReviewForListing("city_service", service.id),
@@ -201,9 +178,9 @@ export default async function SupermarketDetailPage({
         className="container-px mx-auto mt-3 justify-center"
       />
 
-      {/* SHOP — the main feature. Honest empty state until Waafi Market
-          provides a real, verified product catalog (see the import script
-          this page's data layer is ready for) — never fabricated products. */}
+      {/* SHOP — the main feature. Honest empty state until a real,
+          verified product catalog exists (see the import script this
+          page's data layer is ready for) — never fabricated products. */}
       <Reveal>
         <section
           id="shop"
@@ -254,26 +231,6 @@ export default async function SupermarketDetailPage({
         </section>
       </Reveal>
 
-      {/* SHOP WITH THE OFFICIAL APP — verified Google Play link only, never
-          claims a real Waafi Market order can be placed through Go Hargeisa
-          unless a real ordering integration exists (it doesn't yet). */}
-      <Reveal>
-        <section className="border-t border-ink/8 py-14 dark:border-white/10 sm:py-20">
-          <div className="container-px mx-auto max-w-2xl text-center">
-            <span className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary-700">
-              <Smartphone size={22} aria-hidden="true" />
-            </span>
-            <h2 className="font-display text-2xl font-semibold sm:text-3xl">{td("shopWithAppTitle")}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-ink/65 dark:text-sand/65 sm:text-base">{td("shopWithAppBody")}</p>
-            <div className="mt-6">
-              <PrimaryButton href={WAAFI_PLAY_STORE_URL} external size="lg">
-                {thome("appPromoGetItOnGooglePlay") /* reused verbatim from the homepage app-promo copy */}
-              </PrimaryButton>
-            </div>
-          </div>
-        </section>
-      </Reveal>
-
       <div className="container-px mx-auto grid gap-10 py-10 lg:grid-cols-3 lg:gap-12">
         {/* min-w-0 so a wide descendant can't stretch this mobile grid
             column past the viewport (see hotels/[slug] for the full note). */}
@@ -291,7 +248,6 @@ export default async function SupermarketDetailPage({
 
           <LocationMapSection
             locale={locale}
-            address={WAAFI_MARKET_ADDRESS[locale]}
             coords={service.coords}
             mapsHref={googleMapsHref}
             name={service.name}

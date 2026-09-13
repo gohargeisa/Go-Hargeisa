@@ -7,6 +7,7 @@ import { locales, localeConfig, type Locale } from "@/lib/i18n/config";
 import { localeAlternates } from "@/lib/i18n/alternates";
 import { BRAND_OG_IMAGE } from "@/lib/config/brand";
 import { ThemeProvider } from "@/components/layout/theme-provider";
+import { HtmlLangSync } from "@/components/shared/html-lang-sync";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { ServiceWorkerRegister } from "@/components/shared/service-worker-register";
@@ -196,6 +197,7 @@ export default async function LocaleLayout({
           lazily) so there's no flash of unanimated content on first paint,
           e.g. the hero's entrance animation. */}
       <LazyMotion features={domAnimation} strict>
+        <HtmlLangSync locale={currentLocale} />
         <ThemeProvider>
           <div lang={currentLocale} dir={localeConfig[currentLocale].dir} className="min-h-screen font-body">
             <a

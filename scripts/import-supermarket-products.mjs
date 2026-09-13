@@ -2,13 +2,8 @@
 // ============================================================================
 // Go Hargeisa — generic supermarket product import (CSV or JSON)
 //
-// No legitimate public product API/catalog was found for Waafi Market (see
-// the investigation notes in this session's final report) — the official
-// waafimarket.com is a "Launching Soon" placeholder and the app's own data
-// isn't reachable through any legitimate public endpoint. This script is
-// the fallback the task asked for: once Waafi Market (or any future
-// supermarket partner) provides a real CSV/JSON export, running this
-// imports it safely.
+// For a supermarket partner with no product API/catalog feed of their own:
+// once a real CSV/JSON export is available, running this imports it safely.
 //
 // Idempotent: matches existing rows by (listing_type, listing_id,
 // external_source, external_product_id) and UPDATEs them instead of
@@ -26,8 +21,8 @@
 // (no bulk delete anywhere in this file).
 //
 // Usage:
-//   node scripts/import-supermarket-products.mjs --slug waafi-market --file catalog.csv
-//   node scripts/import-supermarket-products.mjs --slug waafi-market --file catalog.json --source waafi_market
+//   node scripts/import-supermarket-products.mjs --slug <city_services slug> --file catalog.csv --source <partner_name>
+//   node scripts/import-supermarket-products.mjs --slug <city_services slug> --file catalog.json --source <partner_name>
 //
 // CSV columns (header row required): name,name_ar,name_so,category,brand,
 //   description,description_ar,description_so,price,sale_price,currency,
@@ -57,11 +52,13 @@ function parseArgs() {
       return pairs;
     }, [])
   );
-  if (!args.file || !args.slug) {
-    console.error("Usage: node scripts/import-supermarket-products.mjs --slug <city_services slug> --file <csv-or-json> [--source waafi_market]");
+  if (!args.file || !args.slug || !args.source) {
+    console.error(
+      "Usage: node scripts/import-supermarket-products.mjs --slug <city_services slug> --file <csv-or-json> --source <partner_name>"
+    );
     process.exit(1);
   }
-  return { file: args.file, slug: args.slug, source: args.source ?? "waafi_market" };
+  return { file: args.file, slug: args.slug, source: args.source };
 }
 
 function parseCsvLine(line) {
