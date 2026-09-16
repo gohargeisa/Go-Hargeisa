@@ -1495,6 +1495,7 @@
     "groupRestaurants": "Maqaayadaha",
     "groupCafes": "Kafateeriyada",
     "groupAttractions": "Meelaha Soo Jiita",
+    "groupCityServices": "Adeegyada Magaalada",
     "viewAllResults": "Arag dhammaan natiijooyinka \"{query}\"",
     "resultsTitle": "{count, plural, =0 {Natiijo ma jirto} =1 {1 natiijo} other {# natiijo}}",
     "resultsSubtitle": "Natiijooyinka \"{query}\"",
@@ -1506,6 +1507,7 @@
     "popularRestaurants": "Maqaayadaha Caanka ah",
     "popularCafes": "Kafateeriyada Caanka ah",
     "popularAttractions": "Meelaha Soo Jiita ee Caanka ah",
+    "popularCityServices": "Adeegyada Magaalada ee Caanka ah",
     "suggestedNeighborhoods": "Xaafado Lagula Talinayo"
   },
   "notifications": {

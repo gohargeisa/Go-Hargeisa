@@ -1495,6 +1495,7 @@
     "groupRestaurants": "المطاعم",
     "groupCafes": "المقاهي",
     "groupAttractions": "المعالم",
+    "groupCityServices": "خدمات المدينة",
     "viewAllResults": "عرض كل النتائج لـ \"{query}\"",
     "resultsTitle": "{count, plural, =0 {لا توجد نتائج} =1 {نتيجة واحدة} other {# نتيجة}}",
     "resultsSubtitle": "عرض النتائج لـ \"{query}\"",
@@ -1506,6 +1507,7 @@
     "popularRestaurants": "المطاعم الشائعة",
     "popularCafes": "المقاهي الشائعة",
     "popularAttractions": "المعالم الشائعة",
+    "popularCityServices": "خدمات المدينة الشائعة",
     "suggestedNeighborhoods": "أحياء مقترحة"
   },
   "notifications": {

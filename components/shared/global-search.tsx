@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, m } from "framer-motion";
-import { Search, X, Loader2, Hotel, UtensilsCrossed, Coffee, Landmark, Clock, MapPin, TrendingUp } from "lucide-react";
+import { Search, X, Loader2, Hotel, UtensilsCrossed, Coffee, Landmark, Store, Clock, MapPin, TrendingUp } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { searchGlobal, getPopularListingsAction, getSuggestedNeighborhoods } from "@/lib/actions/search";
 import type { SearchResultItem, SearchResults } from "@/lib/data/global-search";
@@ -17,9 +17,9 @@ import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { useScrollLock } from "@/lib/hooks/use-scroll-lock";
 import { useAndroidBackHandler } from "@/lib/hooks/use-android-back-handler";
 
-const TYPE_ICON = { hotel: Hotel, restaurant: UtensilsCrossed, cafe: Coffee, attraction: Landmark } as const;
+const TYPE_ICON = { hotel: Hotel, restaurant: UtensilsCrossed, cafe: Coffee, attraction: Landmark, city_service: Store } as const;
 
-const EMPTY: SearchResults = { hotels: [], restaurants: [], cafes: [], attractions: [], total: 0 };
+const EMPTY: SearchResults = { hotels: [], restaurants: [], cafes: [], attractions: [], cityServices: [], total: 0 };
 
 export function GlobalSearch({ locale, scrolled }: { locale: Locale; scrolled: boolean }) {
   const t = useTranslations("search");
@@ -126,6 +126,7 @@ export function GlobalSearch({ locale, scrolled }: { locale: Locale; scrolled: b
       { key: "restaurant", label: t("groupRestaurants"), items: results.restaurants },
       { key: "cafe", label: t("groupCafes"), items: results.cafes },
       { key: "attraction", label: t("groupAttractions"), items: results.attractions },
+      { key: "city_service", label: t("groupCityServices"), items: results.cityServices },
     ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[]
   ).filter((g) => g.items.length > 0);
 
@@ -135,6 +136,7 @@ export function GlobalSearch({ locale, scrolled }: { locale: Locale; scrolled: b
       { key: "restaurant", label: t("popularRestaurants"), items: popular.restaurants },
       { key: "cafe", label: t("popularCafes"), items: popular.cafes },
       { key: "attraction", label: t("popularAttractions"), items: popular.attractions },
+      { key: "city_service", label: t("popularCityServices"), items: popular.cityServices },
     ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[]
   ).filter((g) => g.items.length > 0);
 

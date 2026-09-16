@@ -3,6 +3,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapCityService, mapReview } from "./mappers";
 import { getCategories } from "./categories";
+import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
 import type { CityService, Category } from "@/types";
 
 export interface CityServiceCategoryGroup {
@@ -135,3 +136,78 @@ export async function getAllCityServiceSlugs(): Promise<string[]> {
   const { data } = await supabase.from("city_services").select("slug").eq("status", "published");
   return (data ?? []).map((row) => row.slug);
 }
+
+export interface CityServiceSearchOptions {
+  /** Free-text query, matched (case-insensitive substring) against the
+   * business name and description in all three locales — a partner is
+   * findable by its real/original name even when the visitor is browsing
+   * in a different locale. */
+  q?: string;
+  /** Row IDs to include regardless of `q` — used to fold in city_services
+   * whose PRODUCTS (not their own name/description) matched the query, see
+   * global-search.ts. */
+  ids?: string[];
+  /** Category IDs to include regardless of `q` — used when the query itself
+   * names a category ("Perfumes", "Healthcare", ...) rather than a business,
+   * see matchCategoryIds in global-search.ts. */
+  categoryIds?: string[];
+  limit?: number;
+  locale?: string;
+}
+
+/**
+ * The one generic city_services fetch every partner — trial or official,
+ * featured or not, in any category (existing or newly created in the admin)
+ * — is eligible to appear through. No partner name or category is ever
+ * hardcoded: `status: 'published'` (set by the existing approval/publish
+ * flow, the same gate every other listing type in this app already uses)
+ * is the ONLY visibility requirement, and "featured" is never a condition.
+ * A brand-new category created in /admin/categories, with a brand-new
+ * partner published under it, is searchable the moment both exist — no code
+ * change needed.
+ *
+ * With no `q`/`ids`/`categoryIds` at all, returns the top `limit` rows
+ * unfiltered (featured-first, same ordering every other listing fetch in
+ * this file uses) — this is what powers the search takeover's "Popular
+ * City Services" empty-query state, same shape as getHotels({ limit }).
+ */
+async function _searchCityServices(options: CityServiceSearchOptions = {}): Promise<CityService[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { q, ids = [], categoryIds = [], limit, locale } = options;
+  const supabase = createPublicClient();
+  let query = supabase
+    .from("city_services")
+    .select("*")
+    .eq("status", "published")
+    .order("featured", { ascending: false })
+    .order("sort_order", { ascending: true });
+
+  const orParts: string[] = [];
+  if (q) {
+    const safeQ = sanitizeSearchQuery(q);
+    if (safeQ) {
+      orParts.push(
+        `name.ilike.%${safeQ}%`,
+        `name_ar.ilike.%${safeQ}%`,
+        `name_so.ilike.%${safeQ}%`,
+        `description.ilike.%${safeQ}%`,
+        `description_ar.ilike.%${safeQ}%`,
+        `description_so.ilike.%${safeQ}%`
+      );
+    }
+  }
+  if (categoryIds.length > 0) orParts.push(`category_id.in.(${categoryIds.join(",")})`);
+  if (ids.length > 0) orParts.push(`id.in.(${ids.join(",")})`);
+  if (orParts.length > 0) query = query.or(orParts.join(","));
+  if (limit) query = query.limit(limit);
+
+  const { data, error } = await query;
+  if (error) {
+    if (process.env.NODE_ENV === "development") console.error("searchCityServices:", error.message);
+    return [];
+  }
+  return (data ?? []).map((row) => mapCityService(row, [], locale));
+}
+
+export const searchCityServices = _searchCityServices;

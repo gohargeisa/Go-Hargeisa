@@ -34,6 +34,7 @@ export default async function SearchPage({
           { key: "restaurant", label: t("groupRestaurants"), items: results.restaurants },
           { key: "cafe", label: t("groupCafes"), items: results.cafes },
           { key: "attraction", label: t("groupAttractions"), items: results.attractions },
+          { key: "city_service", label: t("groupCityServices"), items: results.cityServices },
         ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[])
       : []
   ).filter((g) => g.items.length > 0);

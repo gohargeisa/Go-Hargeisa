@@ -1495,6 +1495,7 @@
     "groupRestaurants": "Restaurants",
     "groupCafes": "Cafes",
     "groupAttractions": "Attractions",
+    "groupCityServices": "City Services",
     "viewAllResults": "View all results for \"{query}\"",
     "resultsTitle": "{count, plural, =0 {No results} =1 {1 result} other {# results}}",
     "resultsSubtitle": "Showing results for \"{query}\"",
@@ -1506,6 +1507,7 @@
     "popularRestaurants": "Popular Restaurants",
     "popularCafes": "Popular Cafes",
     "popularAttractions": "Popular Attractions",
+    "popularCityServices": "Popular City Services",
     "suggestedNeighborhoods": "Suggested Neighborhoods"
   },
   "notifications": {

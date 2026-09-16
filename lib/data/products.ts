@@ -403,3 +403,54 @@ export function deriveInitialProductsPage(
     facets: { categories, genders: Array.from(genders), brands: Array.from(brands).sort() },
   };
 }
+
+export interface ProductListingMatch {
+  listingType: OrderableListingType;
+  listingId: string;
+}
+
+/**
+ * Global search — "a business should turn up in search when someone types
+ * one of its PRODUCT names" (e.g. a perfume or a dish), without hunting
+ * down which listing sells it first. Matches by product name in any locale,
+ * across every OrderableListingType with a real catalog (city_service, cafe,
+ * restaurant — "service" is excluded, that vertical is retired site-wide),
+ * returning only the (deduped) owning listing references — never the whole
+ * product row — so the caller (lib/data/global-search.ts) resolves each one
+ * through its own normal per-vertical fetch, which already re-checks that
+ * listing's own `status`. A hidden product on an otherwise-visible listing
+ * is excluded (`is_hidden`), but a listing is never excluded here just
+ * because ITS product happens to be hidden — the listing itself might still
+ * have other, visible reasons to match.
+ */
+async function _searchProductListingMatches(q: string, limit = 30): Promise<ProductListingMatch[]> {
+  if (!isSupabaseConfigured()) return [];
+  const safeQ = sanitizeSearchQuery(q);
+  if (!safeQ) return [];
+
+  const supabase = createPublicClient();
+  const { data, error } = await supabase
+    .from("products")
+    .select("listing_type, listing_id")
+    .eq("is_hidden", false)
+    .in("listing_type", ["city_service", "cafe", "restaurant"])
+    .or(`name.ilike.%${safeQ}%,name_ar.ilike.%${safeQ}%,name_so.ilike.%${safeQ}%`)
+    .limit(limit);
+
+  if (error) {
+    if (process.env.NODE_ENV === "development") console.error("searchProductListingMatches:", error.message);
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const matches: ProductListingMatch[] = [];
+  for (const row of data ?? []) {
+    const key = `${row.listing_type}:${row.listing_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matches.push({ listingType: row.listing_type as OrderableListingType, listingId: row.listing_id });
+  }
+  return matches;
+}
+
+export const searchProductListingMatches = _searchProductListingMatches;
