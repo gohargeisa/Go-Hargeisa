@@ -49,10 +49,13 @@ export default async function LoyaltyCardPage({
         locale={locale}
         backHref={`/${locale}/rewards/${ctx.listing.slug}`}
         partnerName={ctx.listing.name}
-        // White membership card ⇒ its normal brand-colour logo.
+        // White membership card ⇒ its normal brand-colour logo. Theme logo
+        // first (maintained, known-good); the listing's raw DB `logo_url`
+        // is only a fallback for a partner with no theme entry — see
+        // rewards/[slug]/page.tsx for why the DB field can't be trusted first.
         partnerLogo={
           theme?.lightRewardsCard
-            ? (ctx.listing.logoUrl ?? theme?.partnerLogo ?? null)
+            ? (theme?.partnerLogo ?? ctx.listing.logoUrl ?? null)
             : (theme?.partnerLogoLight ?? ctx.listing.logoUrl ?? theme?.partnerLogo ?? null)
         }
         cardVariant={theme?.lightRewardsCard ? "light" : "solid"}

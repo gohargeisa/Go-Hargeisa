@@ -19,6 +19,7 @@ import { SupportCard } from "@/components/business/support-card";
 import { getMyLoyaltyMemberships } from "@/lib/data/loyalty";
 import { programName as loyaltyProgramName, tierName as loyaltyTierName } from "@/lib/loyalty/helpers";
 import { LoyaltyEntryCard } from "@/components/loyalty/loyalty-entry-card";
+import { getPartnerTheme } from "@/lib/config/partner-themes";
 
 export const metadata: Metadata = { title: { absolute: "My Dashboard — Go Hargeisa" }, robots: { index: false } };
 
@@ -102,19 +103,28 @@ export default async function DashboardPage({
 
       {loyaltyMemberships.length > 0 && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {loyaltyMemberships.map(({ member, program, listing, currentTier }) => (
-            <LoyaltyEntryCard
-              locale={locale}
-              key={member.id}
-              href={`/${locale}/rewards/${listing.slug}`}
-              partnerName={listing.name}
-              programName={loyaltyProgramName(program, locale)}
-              mode="member"
-              partnerLogo={listing.logoUrl}
-              points={member.currentPoints}
-              tierLabel={currentTier ? loyaltyTierName(currentTier, locale) : null}
-            />
-          ))}
+          {loyaltyMemberships.map(({ member, program, listing, currentTier }) => {
+            // Same curated-theme-first fallback every other loyalty surface
+            // uses (see rewards/[slug]/page.tsx) — the theme's own logo is
+            // deliberately maintained (and known to exist); a listing's raw
+            // `logo_url` DB field can go stale (e.g. after an asset rename)
+            // without this dashboard card being updated to match.
+            const theme =
+              program.listingType === "city_service" ? getPartnerTheme("city_service", listing.slug) : null;
+            return (
+              <LoyaltyEntryCard
+                locale={locale}
+                key={member.id}
+                href={`/${locale}/rewards/${listing.slug}`}
+                partnerName={listing.name}
+                programName={loyaltyProgramName(program, locale)}
+                mode="member"
+                partnerLogo={theme?.partnerLogoLight ?? listing.logoUrl ?? theme?.partnerLogo ?? null}
+                points={member.currentPoints}
+                tierLabel={currentTier ? loyaltyTierName(currentTier, locale) : null}
+              />
+            );
+          })}
         </div>
       )}
 

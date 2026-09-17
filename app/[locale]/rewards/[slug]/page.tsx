@@ -105,10 +105,14 @@ export default async function RewardsPage({
         qrSvg={qrSvg}
         holderName={holderName}
         // White membership card ⇒ its normal brand-colour logo; the solid
-        // (dark) card would want the white knockout instead.
+        // (dark) card would want the white knockout instead. The curated
+        // theme logo always comes first — it's the maintained, known-good
+        // asset; the listing's raw `logo_url` DB field is only a fallback
+        // for a partner with no theme entry (it can otherwise go stale, e.g.
+        // after an asset rename, without this card being updated to match).
         partnerLogo={
           theme?.lightRewardsCard
-            ? (ctx.listing.logoUrl ?? theme?.partnerLogo ?? null)
+            ? (theme?.partnerLogo ?? ctx.listing.logoUrl ?? null)
             : (theme?.partnerLogoLight ?? ctx.listing.logoUrl ?? theme?.partnerLogo ?? null)
         }
         cardVariant={theme?.lightRewardsCard ? "light" : "solid"}

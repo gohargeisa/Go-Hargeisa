@@ -57,7 +57,10 @@ export default async function LoyaltyStaffPage({
         role={ctx.role}
         program={ctx.program}
         partnerName={ctx.listing.name}
-        partnerLogo={ctx.listing.logoUrl ?? theme?.partnerLogo ?? null}
+        // Theme logo first (maintained, known-good); the listing's raw DB
+        // `logo_url` is only a fallback for a partner with no theme entry —
+        // see rewards/[slug]/page.tsx for why the DB field can't be trusted first.
+        partnerLogo={theme?.partnerLogo ?? ctx.listing.logoUrl ?? null}
         exitHref={`/${locale}/rewards/${slug}`}
       />
     </PartnerThemeScope>
