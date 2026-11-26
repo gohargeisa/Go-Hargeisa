@@ -12,8 +12,8 @@ import { PrimaryButton } from "@/components/shared/buttons";
  * future category) purely from the real `isPartner`/`partnerStatus`/logo
  * fields every listing row already carries, never a hardcoded business
  * name/slug. This is what closes the gap the curated `PartnerTheme` system
- * (lib/config/partner-themes.ts, used by Flormar/Pinnacle/Lavender/Grand
- * Haadi's bespoke storefronts) never covered: an ordinary approved partner
+ * (lib/config/partner-themes.ts, used by Flormar/Pinnacle/Grand Haadi's
+ * bespoke storefronts) never covered: an ordinary approved partner
  * with no custom brand colors/hero image still deserves a real "Go Hargeisa
  * × {business}" section instead of either nothing, or — worse — the "Want
  * your business on Go Hargeisa?" acquisition pitch implying they haven't

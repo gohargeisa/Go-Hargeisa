@@ -21,9 +21,7 @@ import { BusinessPhotoGallery } from "@/components/shared/business-photo-gallery
 import { RestaurantMenuSection } from "@/components/shared/restaurant-menu-section";
 import { getProductsForListing, deriveInitialProductsPage } from "@/lib/data/products";
 import { ProductsSection } from "@/components/shared/products-section";
-import { GroupedProductsSection } from "@/components/shared/grouped-products-section";
 import { TextFirstMenuSection } from "@/components/shared/text-first-menu-section";
-import { LAVENDER_MENU_CATEGORY_ORDER, groupProductsByCategory } from "@/lib/config/lavender-menu-sections";
 import { CAFE_GALLERY_CATEGORIES } from "@/lib/utils/gallery-categories";
 import { AmenitiesSection, hasAmenities } from "@/components/shared/amenities-section";
 import { SocialLinks } from "@/components/shared/social-links";
@@ -43,7 +41,7 @@ import { NearbyListings } from "@/components/shared/nearby-listings";
 import { resolveMapsUrl } from "@/lib/utils/google-maps";
 import { LocationMapSection } from "@/components/shared/location-map-section";
 import { Reveal } from "@/components/home/reveal";
-import { PrimaryButton, SecondaryButton } from "@/components/shared/buttons";
+import { SecondaryButton } from "@/components/shared/buttons";
 import { getPartnerTheme } from "@/lib/config/partner-themes";
 import { PartnerThemeScope } from "@/components/shared/partner/partner-theme-scope";
 import { PartnerHeroBanner } from "@/components/shared/partner/partner-hero-banner";
@@ -56,33 +54,6 @@ import { PartnerStatusSection } from "@/components/shared/partner/partner-status
 // rendering on every request (this page no longer reads cookies, so
 // it's eligible for static generation + ISR).
 export const revalidate = 3600;
-
-/**
- * Lavender Café's real, verified display address — Alamada, not the generic
- * "Hargeisa, Somaliland" currently stored in `cafes.address` (or the wrong
- * neighborhood some other business might sit in). Supplied directly by the
- * project owner and used for DISPLAY only, same override-without-a-DB-write
- * pattern as FLOWERS_DISPLAY_NAME on the sibling Flowers page — no database
- * column is touched by this constant.
- *
- * The café's own `cafes.google_maps_url` / `lat`/`lng` are deliberately NOT
- * used for this listing: verified directly (the saved short link was
- * followed and resolved) to point at the *Lavender Flowers* Google Maps
- * Place — a real, pre-existing data bug where the café listing was set up
- * with the flower shop's saved map link instead of its own. Rather than
- * show a "Get Directions" button that sends a customer to a different
- * business, or invent a coordinate/link that was never verified, the café's
- * LocationMapSection call below passes no coords/mapsHref at all — it falls
- * back to its own supported address-only presentation. See this file's
- * LocationMapSection call and lib/utils/google-maps.ts for the shared
- * "prefer a saved link over built one" resolver this deliberately bypasses
- * for this one listing.
- */
-const LAVENDER_CAFE_ADDRESS: Record<Locale, string> = {
-  en: "Alamada, Hargeisa, Somaliland — near Scandinavian Hotel",
-  ar: "علامادا، هرجيسا، صوماليلاند — بالقرب من فندق سكاندنافيا",
-  so: "Alamada, Hargeisa, Somaliland — u dhow Scandinavian Hotel",
-};
 
 export async function generateStaticParams() {
   const slugs = await getAllCafeSlugs();
@@ -113,8 +84,8 @@ export default async function CafeDetailPage({
   if (!cafe) notFound();
   // Falls back to the older sellsFlowers flag until
   // 20260823000002_universal_cart_orders.sql (adds cafes.ordering_enabled,
-  // backfilled from sellsFlowers) is reviewed and applied — keeps Lavender's
-  // already-shipped, already-verified product ordering working in the
+  // backfilled from sellsFlowers) is reviewed and applied — keeps any
+  // already-shipped product ordering working in the
   // meantime instead of silently disappearing because the new column isn't
   // live yet. Safe no-op once the migration lands and ordering_enabled is
   // populated (true/false, never undefined).
@@ -135,33 +106,16 @@ export default async function CafeDetailPage({
     getNearbyListings({ lat: cafe.location.lat, lng: cafe.location.lng, excludeType: "cafe", excludeId: cafe.id }),
     cafeOrderingEnabled ? getProductsForListing(cafe.id, "cafe") : Promise.resolve([]),
   ]);
-  // Every Lavender café product now carries a real `category` (backfilled by
-  // 20260907000014_lavender_cafe_category_backfill_and_content_fix.sql) —
-  // products with no photo yet render the standard "no photo" placeholder
-  // (ProductImage) instead of being hidden, same as every other listing on
-  // the site. A prior version of this page hid any Lavender product with no
-  // image before grouping, which silently dropped 19 real menu items
-  // (all 12 Mojito Mocktails, Iced Blueberry Matcha, and 6 others) from the
-  // live page entirely, and also corrupted the old positional section
-  // grouping for everything after the first gap. Neither problem applies
-  // anymore: category-based grouping doesn't depend on array position.
+  // Products with no photo yet are shown (ProductImage handles the "no
+  // photo" case), never hidden, same as every other listing on the site.
   const visibleCafeProducts = cafeProducts;
   // One shared catalog — menu items and flowers alike — through the
   // universal cart. ProductsSection's own category filter (derived from
   // whatever categories are present) is what lets a shopper narrow down to
   // "Flowers & Bouquets" specifically; no separate flowers-only section.
   const showProducts = Boolean(cafeOrderingEnabled) && visibleCafeProducts.length > 0;
-  // Lavender-only: its ~112 café-menu products are grouped into labeled
-  // sections (Hot Drinks, Tea, Hot Coffee, ...) by their real category
-  // instead of via ProductsSection's normal flat category-pill filtering —
-  // the catalog is large enough that visible section headers read better
-  // than a filter bar. Every other cafe keeps the generic flat view. Flower
-  // products no longer live on this listing at all (moved to the separate
-  // Lavender Flowers listing — see /flowers/[slug]).
-  const lavenderMenuGroups = cafe.slug === "lavender" ? groupProductsByCategory(visibleCafeProducts, LAVENDER_MENU_CATEGORY_ORDER) : null;
   // First page only, for whichever of TextFirstMenuSection/ProductsSection
-  // renders below (Lavender uses lavenderMenuGroups instead, unaffected) —
-  // see deriveInitialProductsPage's own doc comment.
+  // renders below — see deriveInitialProductsPage's own doc comment.
   const { initialProducts: cafeMenuInitialProducts, initialTotal: cafeMenuInitialTotal, facets: cafeMenuFacets } =
     deriveInitialProductsPage(visibleCafeProducts, 48);
   const whatsappFallback = (siteSettings as { whatsapp_number?: string } | null)?.whatsapp_number ?? undefined;
@@ -252,14 +206,6 @@ export default async function CafeDetailPage({
         reservable={cafe.reservable}
       />
 
-      {cafe.slug === "lavender" && (
-        <div className="container-px mx-auto mt-3 flex justify-center">
-          <SecondaryButton href={`/${locale}/flowers/lavender`} size="sm">
-            {td("visitLavenderFlowers")}
-          </SecondaryButton>
-        </div>
-      )}
-
       <SocialLinks
         instagram={cafe.socialInstagram}
         facebook={cafe.socialFacebook}
@@ -289,7 +235,7 @@ export default async function CafeDetailPage({
       />
 
       {/* MENU — the main offering, promoted above the generic gallery/tabs
-          (the real, orderable, 100+ item catalog — same GroupedProductsSection
+          (the real, orderable catalog — same TextFirstMenuSection
           / ProductsSection this section always rendered, just moved so it's
           the star instead of something a visitor has to scroll past
           Overview/Hours/Specialties to reach). */}
@@ -307,31 +253,7 @@ export default async function CafeDetailPage({
                   {td("orderOnline")}
                 </h2>
               </div>
-              {lavenderMenuGroups ? (
-                <GroupedProductsSection
-                  groups={lavenderMenuGroups}
-                  storeName={cafe.name}
-                  business={{
-                    listingType: "cafe",
-                    listingId: cafe.id,
-                    businessName: cafe.name,
-                    deliveryEnabled: Boolean(cafe.productsDeliveryEnabled),
-                    // `cafe.flowerAddons` (Extra Gypsophila, Premium Wrapping,
-                    // Message Card) is Lavender Flowers' bouquet add-on list —
-                    // the Flowers page reads this exact same `cafes.flower_addons`
-                    // column via `sisterCafe.flowerAddons` (see
-                    // app/[locale]/flowers/[slug]/page.tsx), a leftover from
-                    // before the two businesses were split into separate
-                    // listings. Offering it here would put bouquet add-ons on a
-                    // Hot Chocolate order — the café menu has no add-ons of its
-                    // own today, so this stays empty rather than reusing the
-                    // flower-shop field. Do not clear `flower_addons` itself;
-                    // Lavender Flowers still needs it.
-                    addons: [],
-                  }}
-                  locale={locale}
-                />
-              ) : cafe.menuDisplayStyle === "text_first" ? (
+              {cafe.menuDisplayStyle === "text_first" ? (
                 <TextFirstMenuSection
                   initialProducts={cafeMenuInitialProducts}
                   initialTotal={cafeMenuInitialTotal}
@@ -549,9 +471,9 @@ export default async function CafeDetailPage({
 
           <LocationMapSection
             locale={locale}
-            address={cafe.slug === "lavender" ? LAVENDER_CAFE_ADDRESS[locale] : cafe.address}
-            coords={cafe.slug === "lavender" ? undefined : cafe.location}
-            mapsHref={cafe.slug === "lavender" ? undefined : googleMapsHref}
+            address={cafe.address}
+            coords={cafe.location}
+            mapsHref={googleMapsHref}
             name={cafe.name}
           />
 
@@ -604,22 +526,6 @@ export default async function CafeDetailPage({
           />
         </aside>
       </div>
-
-      {cafe.slug === "lavender" && (
-        <Reveal>
-          <div className="container-px mx-auto pb-4">
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl3 border border-ink/8 bg-white p-6 text-center dark:border-white/10 dark:bg-white/[0.03] sm:flex-row sm:text-start sm:p-8">
-              <div>
-                <h3 className="font-display text-lg font-semibold">{td("lookingForLavenderFlowersTitle")}</h3>
-                <p className="mt-1 text-sm text-ink/65 dark:text-sand/65">{td("lookingForLavenderFlowersBody")}</p>
-              </div>
-              <PrimaryButton href={`/${locale}/flowers/lavender`} size="sm" className="shrink-0">
-                {td("visitLavenderFlowers")}
-              </PrimaryButton>
-            </div>
-          </div>
-        </Reveal>
-      )}
 
       {similarCafes.length > 0 && (
         <section className="border-t border-ink/8 bg-white py-14 dark:border-white/10 dark:bg-white/[0.03] sm:py-20">

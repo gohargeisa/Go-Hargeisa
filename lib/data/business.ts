@@ -273,8 +273,8 @@ export const getAccessibleListings = cache(async function _getAccessibleListings
 /** Cached per-request: the /business layout and every sub-page independently need this — dedupes the 3 owner_id lookups to one. */
 export const getOwnedListings = cache(_getOwnedListings);
 
-/** Which of a business_owner's (possibly several — Lavender Café + Lavender
- * Flowers under one login is the canonical example) listings the dashboard
+/** Which of a business_owner's (possibly several — e.g. a café and a
+ * separate shop listing under one login) listings the dashboard
  * is currently scoped to. A plain cookie, not a DB column: nothing about
  * "which business am I looking at right now" is account state, it's this
  * browser session's UI selection, so it needs no migration and no RLS

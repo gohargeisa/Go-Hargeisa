@@ -33,7 +33,7 @@ import { MobileBookingBar } from "@/components/shared/mobile-booking-bar";
 export const revalidate = 3600;
 
 /**
- * Supermarket store page — a dedicated route (like /flowers/[slug]) rather
+ * Supermarket store page — a dedicated route rather
  * than a bespoke storefront component (like Flormar/Pinnacle): a generic
  * supermarket listing may have no verified logo, hero photo, hours, or
  * product catalog yet, so a from-scratch storefront would be mostly empty

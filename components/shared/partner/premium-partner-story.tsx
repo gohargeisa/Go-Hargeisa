@@ -5,8 +5,7 @@ import type { ElementType } from "react";
  * editorial presentation of a partner's own real description text (never
  * invented copy) plus an optional highlight-icon row built from real,
  * already-fetched listing data (wifi, delivery, reservations, etc — never
- * fabricated claims). First built for Lavender Flowers' inline "Overview"
- * section, extracted here so any current or future Premium Partner page
+ * fabricated claims), so any current or future Premium Partner page
  * (see lib/config/partner-themes.ts) can reuse the exact same premium
  * typography/spacing instead of a plain generic-listing paragraph.
  *

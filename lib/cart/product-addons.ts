@@ -17,7 +17,7 @@ import type { AddToCartBusiness } from "./cart-context";
  *
  * 2. `business.addons` (cafes.flower_addons) — the older, business-wide
  *    vocabulary, preserved unchanged for backward compatibility with
- *    Lavender's flower line. Root cause this half exists to close: it was
+ *    flower product lines. Root cause this half exists to close: it was
  *    once applied unconditionally to every product from that business, so
  *    a café's own drinks/food showed "Extra Gypsophila"/"Premium Wrapping",
  *    add-ons that only make sense for its flower line. The fix is a real

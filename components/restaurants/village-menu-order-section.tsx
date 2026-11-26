@@ -42,7 +42,7 @@ function pillClass(active: boolean) {
  * rendered a second time for this one restaurant.
  *
  * Deliberately NOT a change to the shared `ProductsSection` component
- * every other partner (Flormar, Pinnacle, Lavender, future supermarket
+ * every other partner (Flormar, Pinnacle, future supermarket
  * partners) already uses — that component's brand-only search and unpaginated grid
  * are fine for their catalog sizes/shapes, and changing it would change
  * their pages too. This is a parallel, Village-scoped component built from

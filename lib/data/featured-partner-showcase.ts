@@ -134,7 +134,7 @@ export async function getFeaturedPartnerShowcase(locale: Locale, limit = 10): Pr
   // A category's own `target_table` (categories.target_table) reflects its
   // PRIMARY home page, but a real listing can reference one by id from a
   // different table too — e.g. "flower-shops" is nominally target_table=
-  // 'services', yet the real city_services row (Lavender) links to it via
+  // 'services', yet a real city_services row can link to it via
   // category_id. Resolving from the full unfiltered category list (not a
   // target_table-filtered fetch) is what makes that resolve correctly.
   const categoryById = new Map<string, Category>(allCategories.map((c) => [c.id, c]));

@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: { absolute: "Business Dashboard — G
  * drawer, see BusinessSidebar) + header, wrapping real routes rather than
  * client tab-state (this is closer in size to /admin than to the 6-tab
  * consumer /dashboard). Business owners with multiple listings (e.g. one
- * login managing both Lavender Café and Lavender Flowers) get the "My
+ * login managing a café and a separate shop listing) get the "My
  * Businesses" switcher in BusinessHeader — selectActiveListing resolves
  * which one is active from the gh_active_business cookie it writes.
  */

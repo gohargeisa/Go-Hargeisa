@@ -10,7 +10,7 @@ import type { OwnedListing } from "@/lib/data/business";
 
 /**
  * "My Businesses" — lets a business_owner who manages more than one listing
- * (e.g. one login for both Lavender Café and Lavender Flowers) switch which
+ * (e.g. one login for both a café and a separate shop listing) switch which
  * one the whole /business/* dashboard is scoped to. Purely a UI selector:
  * setActiveBusiness re-derives the user's owned listings server-side and
  * only ever writes the cookie to one of them, so this component itself

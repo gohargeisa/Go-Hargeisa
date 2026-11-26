@@ -261,8 +261,7 @@ export const SERVICE_TAGS_BY_CATEGORY_SLUG: Record<string, ServiceTagCode[]> = {
     "herbal_therapy", "supplements_minerals", "quranic_spiritual_healing",
   ],
   // Flowers & Gifts (city_services — moved from the standalone `services`
-  // vertical). Any Flowers & Gifts business can use this vocabulary, not
-  // just Lavender Flowers.
+  // vertical). Any Flowers & Gifts business can use this vocabulary.
   "flower-shops": ["fresh_flowers", "bouquets", "floral_arrangements", "occasion_gifts", "cakes"],
 };
 

@@ -10,10 +10,9 @@ import { ImageOff } from "lucide-react";
  * Renders a product photo when a valid URL exists; otherwise — or if a
  * stored URL fails to load (broken/inaccessible link) — renders a clean,
  * intentional "no photo" placeholder instead of an empty box or a browser
- * broken-image icon. Most Lavender café-menu products have no `image` at
- * all (the source menu PDF is text/prices only, no photography — nothing
- * to invent here), while every flower product has a real one; this is the
- * one place both cases are resolved, so every product surface (grid card,
+ * broken-image icon. Many menu products have no `image` at all (a
+ * text/prices-only source menu — nothing to invent here), while others
+ * have a real one; this is the one place both cases are resolved, so every product surface (grid card,
  * detail modal) renders them identically.
  *
  * Fills its parent, which must be `position: relative` with a defined size

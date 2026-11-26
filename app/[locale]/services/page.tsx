@@ -15,8 +15,8 @@ import type { Locale } from "@/lib/i18n/config";
  *
  * The real redirect happens in middleware.ts (a page-level redirect() here
  * doesn't reliably produce a real HTTP redirect behind app/[locale]/
- * loading.tsx's Suspense boundary — see that file's own comment on the
- * identical Lavender case) — this component is just a defensive fallback
+ * loading.tsx's Suspense boundary — see middleware.ts's own comment on
+ * the /services redirect) — this component is just a defensive fallback
  * for that same target, never expected to actually render in practice.
  *
  * /services/[category] and /services/[category]/[slug] (the real generic

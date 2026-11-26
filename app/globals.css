@@ -205,8 +205,8 @@ body:has([data-mobile-action-bar]) [data-global-bottom-nav] {
 /* ---------------------------------------------------------------------
    Partner Theme System (opt-in, scoped, additive-only)
    ---------------------------------------------------------------------
-   Lets a specific partner's detail page (currently only Lavender
-   Flowers & Cakes, /cafes/lavender) render every shared "primary" token
+   Lets a specific partner's detail page (the partners configured in
+   lib/config/partner-themes.ts) render every shared "primary" token
    — buttons, active tabs, borders, icons, badges — in that partner's own
    brand colors instead of the site's amber, WITHOUT editing any of the
    shared component files those tokens live in (hotel-header-top,

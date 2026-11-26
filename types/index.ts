@@ -216,7 +216,7 @@ export interface Product {
    * contract as `variants`/`options`. See ProductAddon below and
    * supabase/migrations/20260906000001_tax_system_and_product_addons.sql.
    * Distinct from the older `AddToCartBusiness.addons` (cafes.flower_addons,
-   * a business-wide vocabulary still used for Lavender's flower line) —
+   * a business-wide vocabulary still used for flower product lines) —
    * lib/cart/product-addons.ts merges both into one list a caller reads. */
   addons?: ProductAddon[];
 }
@@ -1516,8 +1516,8 @@ export interface CityService {
    * listing type — never applied unconditionally. Resolved in
    * lib/data/city-services.ts by matching this row's own real add-on data
    * ONLY: a `cafes` row sharing the exact same slug (the documented pattern
-   * from a business that was split into two listing rows, e.g. Lavender
-   * Café → Lavender Flowers) contributes its `flower_addons` here — no
+   * from a business that was split into two listing rows, e.g. a café and
+   * its separate flower-shop listing) contributes its `flower_addons` here — no
    * other city_services row is affected, and nothing is invented when no
    * matching cafe/slug exists (empty array). */
   flowerAddons?: ProductAddon[];

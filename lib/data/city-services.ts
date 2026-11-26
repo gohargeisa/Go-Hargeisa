@@ -17,8 +17,8 @@ export interface CityServiceCategoryGroup {
  * unfiltered category list (not getCategories("city_services")) — a
  * category's own `target_table` reflects its nominal home page, but a real
  * city_services row can reference one whose target_table says "services"
- * instead (e.g. "Flower Shops": nominally target_table='services', yet the
- * real row — Lavender — lives in city_services and links to it via
+ * instead (e.g. "Flower Shops": nominally target_table='services', yet a
+ * real flower-shop row can live in city_services and link to it via
  * category_id). Filtering the lookup to target_table='city_services' would
  * silently drop that category from the map, so a fully real, published row
  * simply vanishes from every group with no error — exactly what happened
@@ -111,8 +111,7 @@ async function _getCityServiceBySlug(slug: string, locale?: string): Promise<Cit
       .eq("status", "published")
       .order("created_at", { ascending: false }),
     // A city_services row's own real add-on vocabulary, when this business
-    // was split out from a `cafes` row sharing the same slug (the
-    // documented Lavender Café → Lavender Flowers pattern — see
+    // was split out from a `cafes` row sharing the same slug (see
     // CityService.flowerAddons). Matched by slug only, never by name, so
     // this never affects any other city_services row; a plain "not found"
     // (the overwhelming majority of listings) just means no add-ons, not

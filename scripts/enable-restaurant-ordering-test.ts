@@ -7,8 +7,7 @@ dotenv.config({ path: ".env.local" });
  * representative product so "Restaurant: Burger -> Add to Cart -> Checkout
  * -> Order -> Admin sees order" (the flow explicitly requested for
  * verification) can be exercised end-to-end. This is test data, not a real
- * menu import — unlike Lavender's menu (transcribed from the owner's actual
- * PDF), Sultan Restaurant hasn't supplied real menu data, so this inserts
+ * menu import — Sultan Restaurant hasn't supplied real menu data, so this inserts
  * exactly one clearly-generic item and stops there rather than inventing a
  * full menu for a business that didn't ask for one.
  *

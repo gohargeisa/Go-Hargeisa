@@ -21,8 +21,8 @@ export function BusinessHeader({
   ownerName: string;
   unreadCount: number;
   /** Every OFFICIAL listing this user owns — 1 entry for the common case,
-   * 2+ for a multi-business partner (e.g. Lavender Café + Lavender
-   * Flowers). BusinessSwitcher only renders a picker when there's more
+   * 2+ for a multi-business partner (e.g. a café plus a separate shop
+   * listing). BusinessSwitcher only renders a picker when there's more
    * than one; a single business keeps the plain name, unchanged. */
   businesses: OwnedListing[];
   activeListing: OwnedListing;

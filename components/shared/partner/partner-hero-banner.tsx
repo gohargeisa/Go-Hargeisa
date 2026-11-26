@@ -19,8 +19,8 @@ import type { Locale } from "@/lib/i18n/config";
  *
  * Two fit modes, chosen per-partner via `theme.heroImageFit`:
  * - "contain": the partner supplied a finished, self-contained hero graphic
- *   (their own logo/wordmark/copy already baked into the artwork, like
- *   Lavender's). Rendered at its native aspect ratio, width 100%, height
+ *   (their own logo/wordmark/copy already baked into the artwork).
+ *   Rendered at its native aspect ratio, width 100%, height
  *   auto — never cropped, on any screen size — with no dark overlay (the
  *   art needs none) and the "Featured Partner" badge as a separate strip
  *   below it rather than layered on top of the artwork's own content.

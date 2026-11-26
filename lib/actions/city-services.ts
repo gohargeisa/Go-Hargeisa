@@ -487,8 +487,8 @@ export async function toggleCityServiceVisibility(
   // Pre-publish quality gate (Partner Production Quality System — see
   // lib/validation/partner-quality.ts) — same additive, publish-only check
   // toggleListingVisibility runs for hotels/restaurants/cafes. city_services
-  // is the table most current partners (Pinnacle, Mama Baby Care, Lavender
-  // Flowers, ...) actually live in, so this is the one that matters most.
+  // is the table most current partners (Pinnacle, Mama Baby Care,
+  // Flormar, ...) actually live in, so this is the one that matters most.
   if (nextStatus === "published") {
     const { data: row } = await supabase
       .from("city_services")

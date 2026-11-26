@@ -25,7 +25,7 @@ import { TableReservationModal } from "@/components/shared/table-reservation-mod
  * Portal target is the nearest `[data-partner-theme]` ancestor (see
  * components/shared/partner/partner-theme-scope.tsx) when the trigger sits
  * inside one, falling back to `document.body` otherwise — a themed cafe's
- * modal (e.g. Lavender) needs to stay inside that div to inherit its `--pt-*`
+ * modal needs to stay inside that div to inherit its `--pt-*`
  * CSS custom properties; portaling straight to `document.body` would have
  * silently reverted its buttons to the default site color.
  *

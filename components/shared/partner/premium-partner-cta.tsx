@@ -6,9 +6,8 @@ import type { PartnerTheme } from "@/lib/config/partner-themes";
 /**
  * Reusable branded closing CTA for any Premium Partner page — a full-bleed
  * gradient panel in the partner's own theme colors with a badge, heading,
- * subtitle, and up to two action buttons. First built for Lavender Flowers'
- * inline "Explore Flowers" CTA block, extracted here so any current or
- * future Premium Partner (see lib/config/partner-themes.ts) gets the same
+ * subtitle, and up to two action buttons, so any current or future
+ * Premium Partner (see lib/config/partner-themes.ts) gets the same
  * premium closing-CTA treatment in their own brand colors instead of a
  * one-off block hardcoded to one partner.
  *
