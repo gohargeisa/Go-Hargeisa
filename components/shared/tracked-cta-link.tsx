@@ -36,6 +36,12 @@ export function TrackedCtaLink({
       rel={rel}
       className={className}
       onClick={() => {
+        // Local development only (`next dev`): never write click events —
+        // the local site reads the LIVE database (.env.local). Next.js inlines
+        // process.env.NODE_ENV at build time ("production" in every deployed
+        // build), so production click tracking is unchanged. The link itself
+        // still navigates normally either way.
+        if (process.env.NODE_ENV === "development") return;
         void trackMetricEvent(listingType, listingId, eventType);
       }}
     >

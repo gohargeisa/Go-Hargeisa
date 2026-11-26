@@ -16,6 +16,12 @@ export function ViewTracker({ listingType, listingId }: { listingType: BusinessL
   const fired = useRef(false);
 
   useEffect(() => {
+    // Local development only (`next dev`): never write view events. The
+    // local site reads the LIVE database (.env.local), so browsing it during
+    // review would otherwise inflate partners' real view statistics. Next.js
+    // inlines process.env.NODE_ENV at build time — it is "production" in every
+    // deployed build, so production view tracking is unchanged.
+    if (process.env.NODE_ENV === "development") return;
     if (fired.current) return;
     fired.current = true;
     void trackMetricEvent(listingType, listingId, "view");
