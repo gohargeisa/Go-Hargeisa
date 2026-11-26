@@ -85,8 +85,7 @@ function useLocalWishlist() {
  *
  * `PartnerThemeScope` (the `[data-partner-theme]` CSS-var scope that
  * retints those shared components to Flormar's placeholder palette) and
- * `PartnerPartnershipFooter` are both async Server Components, so — unlike
- * Lavender's page, which is a Server Component top to bottom — they're
+ * `PartnerPartnershipFooter` are both async Server Components, so they're
  * rendered by the parent page.tsx (server) instead of here: an async
  * Server Component can't be a child of a "use client" component. This
  * component only needs "use client" for the product-detail-modal open/
@@ -135,9 +134,10 @@ export function FlormarStorefront({
   campaignProductsByCampaignId: Record<string, Product[]>;
   initialDiscoveryProducts: Product[];
   discoveryTotal: number;
-  /** Optional Flormar Rewards entry card, rendered by the server page only
-   * when this partner's loyalty program is enabled. Nothing about the
-   * storefront changes when it's absent. */
+  /** Optional Flormar Rewards entry (the compact header pill), rendered by
+   * the server page only when this partner's loyalty program is enabled.
+   * Shown in the store sub-header between search and the profile icon.
+   * Nothing about the storefront changes when it's absent. */
   loyaltySlot?: React.ReactNode;
 }) {
   const t = useTranslations("flormarPreview");
@@ -307,7 +307,7 @@ export function FlormarStorefront({
            clipped along the status-bar edge. */
         style={{ top: "calc(5rem + env(safe-area-inset-top))" }}
       >
-        <div className="container-px mx-auto flex h-16 items-center gap-3 sm:gap-5">
+        <div className="container-px mx-auto flex h-16 items-center gap-3 sm:gap-5 lg:max-xl:gap-3">
           {/* Mobile/tablet category menu — the quick-nav <nav> below this is
               `hidden` until `lg:`, which left every screen narrower than
               that with NO way to jump to a category from the header at all
@@ -345,7 +345,7 @@ export function FlormarStorefront({
                 type="button"
                 onClick={() => goToCategory(group.key)}
                 aria-pressed={discoveryCategory === group.key}
-                className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors"
+                className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors lg:max-xl:px-2"
                 style={
                   discoveryCategory === group.key
                     ? { backgroundColor: `rgba(${theme.primaryRgb}, 0.1)`, color: theme.primaryStrong }
@@ -357,7 +357,7 @@ export function FlormarStorefront({
             ))}
             <a
               href="#hargeisa-store"
-              className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-ink/5 dark:hover:bg-white/10"
+              className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-ink/5 dark:hover:bg-white/10 lg:max-xl:px-2"
             >
               {t("hargeisaStoreNavLabel")}
             </a>
@@ -376,6 +376,13 @@ export function FlormarStorefront({
               className="w-full rounded-full border border-ink/12 bg-transparent py-2 ps-9 pe-4 text-sm outline-none focus:border-primary dark:border-white/15"
             />
           </div>
+
+          {/* Flormar Rewards — compact header pill, between the search box
+              and the profile icon. Same server-rendered entry card (same
+              link to the existing Rewards page), only shown when the
+              loyalty program is enabled. Below `sm` it moves into the
+              search row underneath instead (see there). */}
+          {loyaltySlot && <div className="hidden shrink-0 sm:block">{loyaltySlot}</div>}
 
           <div className="ms-auto flex shrink-0 items-center gap-1">
             <a
@@ -414,8 +421,8 @@ export function FlormarStorefront({
           </div>
         </div>
 
-        <div className="container-px mx-auto pb-3 sm:hidden">
-          <div className="relative">
+        <div className="container-px mx-auto flex items-center gap-2 pb-3 sm:hidden">
+          <div className="relative min-w-0 flex-1">
             <Search size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink/40" aria-hidden="true" />
             <input
               value={discoveryQueryInput}
@@ -428,6 +435,7 @@ export function FlormarStorefront({
               className="w-full rounded-full border border-ink/12 bg-transparent py-2 ps-9 pe-4 text-sm outline-none focus:border-primary dark:border-white/15"
             />
           </div>
+          {loyaltySlot}
         </div>
       </div>
 
@@ -446,21 +454,13 @@ export function FlormarStorefront({
         />
       )}
 
-      {/* Flormar Rewards entry — only rendered when the server page passes it
-          (i.e. this partner's loyalty program is enabled). Placed right below
-          the hero so members/prospects see it immediately, without displacing
-          any existing shopping section. */}
-      {loyaltySlot && (
-        <section className="container-px mx-auto -mb-4 mt-2 max-w-3xl sm:mt-4">{loyaltySlot}</section>
-      )}
-
       {/* 03 — Category Navigation / Product Discovery, following the
           official-site category philosophy (Face/Eyes/Lips/Nails/Skin
           Care/Accessories) mapped onto the real, verified product
           categories — see FLORMAR_PRIMARY_CATEGORY_GROUPS's own doc
           comment. No eyebrow badge — plain heading, matching a real brand
           site's category rail rather than a Go-Hargeisa-editorial tag. */}
-      <section id="category-nav" className="py-10 sm:py-14">
+      <section id="category-nav" className="pb-4 pt-6 sm:pb-6 sm:pt-8">
         <div className="container-px mx-auto">
           {/* Circular-thumbnail quick-shop row (style reference only — same
               6 groups, names, images and onClick as before; only the
@@ -469,15 +469,18 @@ export function FlormarStorefront({
               storefront's category rail). No heading here (the large square
               version had a "Shop by Category" title above it) — this compact
               row reads as navigation, not a titled content section. */}
-          <div className="flex snap-x snap-proximity justify-start gap-5 overflow-x-auto pb-1 scrollbar-none sm:justify-center sm:gap-8 sm:overflow-visible">
+          {/* Six groups, evenly distributed: a 3×2 grid on phones (every
+              category visible without sideways scrolling at the larger
+              size), one even row of six from `sm` up. */}
+          <div className="mx-auto grid max-w-5xl grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-6 sm:gap-x-4">
             {FLORMAR_PRIMARY_CATEGORY_GROUPS.map((group) => (
               <button
                 key={group.key}
                 type="button"
                 onClick={() => goToCategory(group.key)}
-                className="group flex shrink-0 snap-start flex-col items-center gap-2 text-center"
+                className="group flex flex-col items-center gap-2.5 text-center"
               >
-                <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full shadow-soft ring-1 ring-black/5 transition-transform duration-300 group-hover:-translate-y-1 sm:h-20 sm:w-20 dark:ring-white/10">
+                <span className="relative aspect-square w-full max-w-[6.5rem] shrink-0 overflow-hidden rounded-full shadow-soft ring-1 ring-black/5 transition-all duration-300 ease-premium group-hover:-translate-y-1 group-hover:shadow-card sm:max-w-[7rem] lg:max-w-[9rem] dark:ring-white/10">
                   {categoryImageByGroup[group.key] && !brokenImageKeys.has(`cat-${group.key}`) ? (
                     <>
                       <span className="absolute inset-0 bg-[#FBF7F4]" aria-hidden="true" />
@@ -485,8 +488,8 @@ export function FlormarStorefront({
                         src={categoryImageByGroup[group.key]}
                         alt=""
                         fill
-                        sizes="80px"
-                        className="object-contain p-2"
+                        sizes="(max-width: 639px) 104px, (max-width: 1023px) 112px, 144px"
+                        className="object-contain p-1.5 transition-transform duration-500 ease-premium group-hover:scale-110 sm:p-2"
                         onError={() => markImageBroken(`cat-${group.key}`)}
                       />
                     </>
@@ -495,11 +498,11 @@ export function FlormarStorefront({
                       className="flex h-full w-full items-center justify-center"
                       style={{ background: `linear-gradient(160deg, rgba(${theme.primaryRgb}, 0.1) 0%, #FBF7F4 60%, rgba(${theme.accentRgb}, 0.14) 130%)` }}
                     >
-                      <ImageOff size={18} style={{ color: theme.primaryStrong }} aria-hidden="true" />
+                      <ImageOff size={22} style={{ color: theme.primaryStrong }} aria-hidden="true" />
                     </span>
                   )}
                 </span>
-                <p className="max-w-[5.5rem] text-xs font-semibold leading-tight sm:text-sm">{t(group.titleKey)}</p>
+                <p className="text-sm font-semibold leading-tight transition-colors group-hover:text-primary sm:text-[15px] lg:text-base">{t(group.titleKey)}</p>
               </button>
             ))}
           </div>
@@ -514,7 +517,7 @@ export function FlormarStorefront({
           so it never shows a mismatched or empty grid. Reuses the exact same
           ProductCard/modal as every other section. */}
       {activeCampaign && campaignProducts.length > 0 && (
-        <section id="campaign-collection" className="bg-white py-10 dark:bg-white/[0.03] sm:py-24">
+        <section id="campaign-collection" className="bg-white pb-10 pt-8 dark:bg-white/[0.03] sm:pb-24 sm:pt-10">
           <div className="container-px mx-auto">
             <Reveal>
               <h2 className="mx-auto mb-3 max-w-2xl text-balance text-center font-display text-3xl font-extrabold tracking-tight md:text-4xl">
@@ -542,6 +545,7 @@ export function FlormarStorefront({
                   onOpenDetails={() => setSelectedProduct(product)}
                   imageFallback={<PartnerProductPlaceholder name={productLocalizedName(product, locale)} category={product.category ? productCategoryLabel(product.category, locale) : undefined} theme={theme} />}
                   variant="premium"
+                    dualActions
                   isWishlisted={wishlist.ids.has(product.id)}
                   onToggleWishlist={() => wishlist.toggle(product.id)}
                   resolveSwatchColor={(v) => resolveFlormarSwatchColor(v.shadeName ?? v.name)}
@@ -555,7 +559,7 @@ export function FlormarStorefront({
       {/* 05 — Featured Products — real reusable ProductCard/modal, real
           variant selector (the lipstick has 5 shades). No eyebrow badge,
           matching the plain "Featured" headings real brand storefronts use. */}
-      <section id="featured-collection" className="bg-white py-16 dark:bg-white/[0.03] sm:py-24">
+      <section id="featured-collection" className="bg-white pb-16 pt-8 dark:bg-white/[0.03] sm:pb-24 sm:pt-10">
         <div className="container-px mx-auto">
           <Reveal>
             <h2 className="mx-auto mb-10 max-w-2xl text-balance text-center font-display text-3xl font-extrabold tracking-tight md:mb-14 md:text-4xl">
@@ -572,6 +576,7 @@ export function FlormarStorefront({
                 onOpenDetails={() => setSelectedProduct(product)}
                 imageFallback={<PartnerProductPlaceholder name={productLocalizedName(product, locale)} category={product.category ? productCategoryLabel(product.category, locale) : undefined} theme={theme} />}
                 variant="premium"
+                    dualActions
                 isWishlisted={wishlist.ids.has(product.id)}
                 onToggleWishlist={() => wishlist.toggle(product.id)}
                     resolveSwatchColor={(v) => resolveFlormarSwatchColor(v.shadeName ?? v.name)}
@@ -604,6 +609,7 @@ export function FlormarStorefront({
                     onOpenDetails={() => setSelectedProduct(product)}
                     imageFallback={<PartnerProductPlaceholder name={productLocalizedName(product, locale)} category={product.category ? productCategoryLabel(product.category, locale) : undefined} theme={theme} />}
                     variant="premium"
+                    dualActions
                     isWishlisted={wishlist.ids.has(product.id)}
                     onToggleWishlist={() => wishlist.toggle(product.id)}
                     resolveSwatchColor={(v) => resolveFlormarSwatchColor(v.shadeName ?? v.name)}
@@ -748,6 +754,7 @@ export function FlormarStorefront({
                     onOpenDetails={() => setSelectedProduct(product)}
                     imageFallback={<PartnerProductPlaceholder name={productLocalizedName(product, locale)} category={product.category ? productCategoryLabel(product.category, locale) : undefined} theme={theme} />}
                     variant="premium"
+                    dualActions
                     isWishlisted={wishlist.ids.has(product.id)}
                     onToggleWishlist={() => wishlist.toggle(product.id)}
                     resolveSwatchColor={(v) => resolveFlormarSwatchColor(v.shadeName ?? v.name)}

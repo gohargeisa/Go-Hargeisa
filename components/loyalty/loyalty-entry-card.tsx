@@ -20,6 +20,7 @@ export function LoyaltyEntryCard({
   points,
   tierLabel,
   accentColor,
+  size = "default",
 }: {
   locale: Locale;
   href: string;
@@ -30,8 +31,37 @@ export function LoyaltyEntryCard({
   points?: number;
   tierLabel?: string | null;
   accentColor?: string | null;
+  /** "default" (every existing caller, unchanged) is the full-width banner
+   * card. "compact" is opt-in — a small pill sized for a storefront header
+   * row (the Flormar store sub-header): loyalty icon + program name (+ the
+   * member's points in member mode), same link, same destination. */
+  size?: "default" | "compact";
 }) {
   const t = useTranslations("loyalty");
+
+  if (size === "compact") {
+    return (
+      <Link
+        href={href}
+        aria-label={mode === "member" ? `${programName} — ${t("openCard")}` : `${programName} — ${t("promoSubtitle", { partner: partnerName })}`}
+        // lg–xl (1024–1279px) is the one width where a storefront header
+        // row holding a full category nav + search has no room for the
+        // label, so the pill collapses to its loyalty icon there (the name
+        // stays in the aria-label); every other width shows the full label.
+        className="group inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary-700 pe-3 ps-1 text-white shadow-sm transition-all duration-300 ease-premium hover:-translate-y-0.5 hover:bg-primary-800 hover:shadow-md lg:max-xl:gap-0 lg:max-xl:pe-1"
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20">
+          <Sparkles size={14} aria-hidden="true" />
+        </span>
+        <span className="text-[11px] font-bold uppercase tracking-[0.12em] lg:max-xl:sr-only">{programName}</span>
+        {mode === "member" && (
+          <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+            {(points ?? 0).toLocaleString(locale)}
+          </span>
+        )}
+      </Link>
+    );
+  }
 
   return (
     <Link

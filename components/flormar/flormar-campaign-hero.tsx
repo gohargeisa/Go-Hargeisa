@@ -230,7 +230,13 @@ export function FlormarCampaignHero({
                     inline `style` / Tailwind arbitrary classes can't do that
                     for data-driven values. */}
                 <div
-                  className={`campaign-overlay absolute max-w-[160px] sm:max-w-[240px] lg:max-w-[320px] ${
+                  // Width caps (34vw mobile, 30vw from sm): with the 5–6%
+                  // left inset the text box always ends before x≈40% — the
+                  // measured empty-background zone on these photos (the
+                  // blush photo's brush reaches in to ~39.5%) — so the
+                  // larger copy never runs into the model, incl.
+                  // right-aligned RTL text.
+                  className={`campaign-overlay absolute max-w-[34vw] sm:max-w-[min(300px,30vw)] lg:max-w-[min(420px,30vw)] xl:max-w-[min(480px,30vw)] ${
                     // Vertical-centering only from `sm` up (desktop/tablet,
                     // unchanged/approved). On mobile the container's height is
                     // capped to the photo's own aspect ratio with
@@ -256,7 +262,7 @@ export function FlormarCampaignHero({
                   }
                 >
                   <span
-                    className={`items-center rounded-full px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.1em] sm:text-[10px] lg:text-[11px] ${
+                    className={`items-center rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] sm:px-3 sm:py-1 sm:text-xs lg:px-3.5 lg:text-sm ${
                       current.overlayCompact ? "hidden sm:inline-flex" : "inline-flex"
                     }`}
                     style={{ backgroundColor: isLight ? "rgba(255,255,255,0.9)" : `rgba(${theme.primaryRgb}, 0.12)`, color: theme.primaryStrong }}
@@ -266,13 +272,13 @@ export function FlormarCampaignHero({
                   <h2
                     className={`text-balance font-display font-bold leading-tight tracking-tight [text-shadow:0_1px_10px_rgba(0,0,0,0.18)] ${
                       isLight ? "text-white" : "text-ink"
-                    } ${current.overlayCompact ? "mt-0 text-xs sm:mt-2 sm:text-lg lg:text-2xl" : "mt-1.5 text-base sm:mt-2 sm:text-xl lg:text-3xl"}`}
+                    } ${current.overlayCompact ? "mt-0 text-xs sm:mt-2 sm:text-lg lg:text-2xl" : "mt-2 text-lg sm:mt-2 sm:text-xl md:mt-2.5 md:text-2xl lg:mt-4 lg:text-[2.75rem] lg:leading-[1.1] xl:text-5xl xl:leading-[1.1]"}`}
                   >
                     {t(current.titleKey)}
                   </h2>
                   {!current.overlayCompact && (
                     <p
-                      className={`mt-1 hidden text-pretty font-display text-xs font-semibold [text-shadow:0_1px_8px_rgba(0,0,0,0.16)] sm:block sm:text-sm lg:text-base ${
+                      className={`mt-1.5 hidden text-pretty font-display font-semibold leading-snug [text-shadow:0_1px_8px_rgba(0,0,0,0.16)] md:mt-2 md:block md:text-[15px] lg:mt-4 lg:text-lg xl:text-xl ${
                         isLight ? "text-white/90" : "text-ink/80"
                       }`}
                     >
@@ -282,7 +288,7 @@ export function FlormarCampaignHero({
                   <button
                     type="button"
                     onClick={() => onShopCampaign(current)}
-                    className="mt-2 rounded-full px-3 py-1.5 text-[10px] font-bold text-white shadow-md transition-transform duration-300 ease-premium hover:-translate-y-0.5 active:scale-95 sm:mt-3 sm:px-5 sm:py-2 sm:text-xs lg:px-7 lg:py-2.5 lg:text-sm"
+                    className="mt-3 rounded-full px-3.5 py-2 text-[11px] font-bold leading-tight text-white shadow-md transition-transform duration-300 ease-premium hover:-translate-y-0.5 active:scale-95 sm:mt-3 sm:px-5 sm:py-2 sm:text-xs md:mt-4 md:px-6 md:py-2.5 md:text-sm lg:mt-7 lg:px-8 lg:py-3.5 lg:text-base"
                     style={{ backgroundColor: theme.primaryStrong }}
                   >
                     {t(current.ctaKey)}

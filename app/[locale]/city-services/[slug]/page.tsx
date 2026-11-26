@@ -95,7 +95,7 @@ const FLORMAR_SLUG = "flormar-hargeisa";
 // Deliberately renders WITHOUT PartnerThemeScope — see EmaankooStorefront's
 // own header comment: the brief requires the partner's magenta to stay an
 // accent only, never retinting the site's own primary/CTA colors the way
-// Lavender/Flormar/Pinnacle's themes do. Scoped by exact slug match; every
+// Flormar/Pinnacle's themes do. Scoped by exact slug match; every
 // other city_service listing is unaffected.
 const EMAANKOO_SLUG = "emaankoo-group";
 const AL_HIKMA_SLUG = "al-hikma-hijama-wellness-centre";
@@ -271,15 +271,6 @@ export async function generateMetadata({
   };
 }
 
-// Lavender's own redirect to /flowers/lavender is NOT handled here —
-// deliberately. This route streams behind app/[locale]/loading.tsx's
-// Suspense boundary, so by the time a page-level redirect() runs, the 200
-// response has often already started and Next falls back to a client-side
-// <meta refresh> instead of a real HTTP redirect (same reasoning already
-// documented in middleware.ts for the /dashboard, /admin, /business gates
-// above). See middleware.ts's CITY_SERVICE_OWN_ROUTE_REDIRECTS for the
-// actual redirect, which runs before any rendering starts and guarantees a
-// genuine HTTP 307 every time, including for curl/bots without JS.
 export default async function CityServiceDetailPage({
   params: { locale, slug },
 }: {
@@ -508,6 +499,7 @@ export default async function CityServiceDetailPage({
                 partnerName={service.name}
                 programName={loyaltyProgramName(loyaltyProgram, locale)}
                 mode="promo"
+                size="compact"
                 partnerLogo={partnerTheme.partnerLogoLight ?? partnerTheme.partnerLogo}
                 accentColor={partnerTheme.accentStrong}
               />

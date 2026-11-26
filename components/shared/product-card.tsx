@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Star, ShoppingCart, Heart } from "lucide-react";
+import { Star, ShoppingCart, Heart, Eye } from "lucide-react";
 import { AddToCartButton } from "@/components/shared/add-to-cart-button";
 import { ProductImage } from "@/components/shared/product-image";
 import { WhatsAppIcon } from "@/components/shared/brand-icons";
@@ -32,6 +32,7 @@ export function ProductCard({
   isWishlisted,
   onToggleWishlist,
   resolveSwatchColor,
+  dualActions = false,
 }: {
   product: Product;
   business: AddToCartBusiness;
@@ -66,6 +67,14 @@ export function ProductCard({
    * nor this is simply skipped from the dot row rather than shown as a
    * blank/guessed color. */
   resolveSwatchColor?: (variant: ProductVariant) => string | null;
+  /** premium variant only, opt-in (every existing caller is unaffected):
+   * always shows two side-by-side actions under the price —
+   * [View Details] [Add to Cart] — instead of the single context-dependent
+   * button. Add to Cart quick-adds through the same cart when the product
+   * can be added as-is; a product that needs a shade/option first opens the
+   * detail view (where the shade selector lives) instead; an unavailable
+   * product's Add to Cart is disabled. Built for the Flormar storefront. */
+  dualActions?: boolean;
 }) {
   const t = useTranslations("products");
   const name = productLocalizedName(product, locale);
@@ -89,6 +98,50 @@ export function ProductCard({
     ? toWhatsAppHref(business.whatsapp!, t("askForPriceMessage", { store: business.businessName, product: name }))
     : undefined;
 
+  // `dualActions` (premium only): the fixed [View Details] [Add to Cart] pair.
+  // Add to Cart is a real quick-add when nothing needs choosing first; a
+  // shade/option/add-on product routes to the detail view (shade selector →
+  // add) instead, so nothing is ever added without its shade; out of stock /
+  // no price ⇒ disabled.
+  const canPurchase = product.isAvailable && product.price != null && product.stockQuantity !== 0;
+  // Phones (< sm): a half-card-wide button is ~70px — too narrow for an
+  // icon beside the label — so the icon stacks above the label there; from
+  // `sm` up it's the usual inline icon + label pill.
+  const dualBtnBase =
+    "inline-flex min-h-[2.75rem] w-full flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1.5 text-center text-[10.5px] font-bold leading-tight transition-all duration-300 ease-premium sm:min-h-[2.5rem] sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-2 sm:text-xs";
+  const dualAddClass = `${dualBtnBase} bg-primary-700 text-white shadow-sm hover:-translate-y-0.5 hover:bg-primary-800 hover:shadow-md active:scale-95`;
+  const dualActionRow =
+    dualActions && variant === "premium" ? (
+      <div className="grid grid-cols-2 gap-1 sm:gap-2">
+        <button
+          type="button"
+          onClick={onOpenDetails}
+          className={`${dualBtnBase} border border-primary/40 bg-white text-primary-700 hover:-translate-y-0.5 hover:bg-primary/8 active:scale-95 dark:bg-transparent dark:text-primary-300`}
+        >
+          <Eye size={14} aria-hidden="true" className="shrink-0" />
+          <span>{t("viewDetails")}</span>
+        </button>
+        {canPurchase && canQuickAdd ? (
+          <AddToCartButton
+            business={business}
+            product={{ productId: product.id, name: product.name, nameAr: product.nameAr, nameSo: product.nameSo, image: product.image, unitPrice: product.price!, category: product.category }}
+            className={dualAddClass}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={canPurchase ? onOpenDetails : undefined}
+            disabled={!canPurchase}
+            aria-disabled={!canPurchase}
+            className={canPurchase ? dualAddClass : `${dualBtnBase} cursor-not-allowed bg-primary-700 text-white opacity-40`}
+          >
+            <ShoppingCart size={14} aria-hidden="true" className="shrink-0" />
+            <span>{t("addToCart")}</span>
+          </button>
+        )}
+      </div>
+    ) : null;
+
   // No usable photo → a clean, intentional text-first card (name, price,
   // description, options/add-ons hint, the same action). No empty image
   // frame, no placeholder, no reserved image space — the type simply fills
@@ -100,7 +153,9 @@ export function ProductCard({
     const pricing = variant === "premium" ? getProductPricing(product) : { hasDiscount: false as boolean, originalPrice: undefined as number | undefined };
     // Same quick-add / view-details / ask-for-price semantics as the three
     // image-card variants below.
-    const actionControl = canQuickAdd ? (
+    const actionControl = dualActionRow ? (
+      dualActionRow
+    ) : canQuickAdd ? (
       <AddToCartButton
         business={business}
         product={{ productId: product.id, name: product.name, nameAr: product.nameAr, nameSo: product.nameSo, image: product.image, unitPrice: product.price!, category: product.category }}
@@ -232,7 +287,7 @@ export function ProductCard({
           )}
         </div>
 
-        <div className="flex flex-1 flex-col p-3.5">
+        <div className={`flex flex-1 flex-col ${dualActionRow ? "p-2.5 sm:p-3.5" : "p-3.5"}`}>
           <button type="button" onClick={onOpenDetails} className="block flex-1 text-start">
             <p className="line-clamp-2 text-sm font-semibold leading-snug">{name}</p>
             <p className="mt-0.5 text-xs text-ink/45 dark:text-sand/45">
@@ -280,7 +335,9 @@ export function ProductCard({
           </div>
 
           <div className="mt-3">
-            {canQuickAdd ? (
+            {dualActionRow ? (
+              dualActionRow
+            ) : canQuickAdd ? (
               <AddToCartButton
                 business={business}
                 product={{ productId: product.id, name: product.name, nameAr: product.nameAr, nameSo: product.nameSo, image: product.image, unitPrice: product.price!, category: product.category }}
