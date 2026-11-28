@@ -307,7 +307,12 @@ export function FlormarStorefront({
            clipped along the status-bar edge. */
         style={{ top: "calc(5rem + env(safe-area-inset-top))" }}
       >
-        <div className="container-px mx-auto flex h-16 items-center gap-3 sm:gap-5 lg:max-xl:gap-3">
+        {/* Somali's category labels are much longer than English/Arabic, so
+            in Somali the tighter lg–xl header spacing (row gap + category
+            link padding) extends up to 2xl (1024–1535px) — otherwise the bag
+            icon is pushed off-screen around 1280px. Full literal class
+            strings so Tailwind's scanner picks them up. */}
+        <div className={`container-px mx-auto flex h-16 items-center gap-3 sm:gap-5 ${locale === "so" ? "lg:max-2xl:gap-3" : "lg:max-xl:gap-3"}`}>
           {/* Mobile/tablet category menu — the quick-nav <nav> below this is
               `hidden` until `lg:`, which left every screen narrower than
               that with NO way to jump to a category from the header at all
@@ -345,7 +350,7 @@ export function FlormarStorefront({
                 type="button"
                 onClick={() => goToCategory(group.key)}
                 aria-pressed={discoveryCategory === group.key}
-                className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors lg:max-xl:px-2"
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors ${locale === "so" ? "lg:max-2xl:px-2" : "lg:max-xl:px-2"}`}
                 style={
                   discoveryCategory === group.key
                     ? { backgroundColor: `rgba(${theme.primaryRgb}, 0.1)`, color: theme.primaryStrong }
@@ -357,7 +362,7 @@ export function FlormarStorefront({
             ))}
             <a
               href="#hargeisa-store"
-              className="rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-ink/5 dark:hover:bg-white/10 lg:max-xl:px-2"
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-ink/5 dark:hover:bg-white/10 ${locale === "so" ? "lg:max-2xl:px-2" : "lg:max-xl:px-2"}`}
             >
               {t("hargeisaStoreNavLabel")}
             </a>
