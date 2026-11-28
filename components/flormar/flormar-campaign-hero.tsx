@@ -97,6 +97,30 @@ export function FlormarCampaignHero({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
+  // Only the current slide is rendered, so without this a later slide's
+  // photo would only start downloading the moment autoplay switched to it —
+  // its text faded in over a blank hero until the photo arrived. Warm the
+  // browser cache for every other active slide's photo once on mount, at low
+  // priority so the first slide's own `priority` photo isn't slowed down.
+  // next/image is `unoptimized` (next.config.mjs), so the slide's <img> later
+  // requests this exact same URL and is served from the browser cache. Keyed
+  // on the URL list (not the array identity) so parent re-renders don't
+  // repeat it; the first slide is skipped (already loading) and duplicates
+  // are removed.
+  const preloadedImages = useRef<HTMLImageElement[]>([]);
+  const slideImageKey = campaigns.map((c) => c.image).join("|");
+  useEffect(() => {
+    const [first, ...rest] = slideImageKey.split("|");
+    const urls = Array.from(new Set(rest)).filter((src) => src && src !== first);
+    preloadedImages.current = urls.map((src) => {
+      const img = new window.Image();
+      img.decoding = "async";
+      img.setAttribute("fetchpriority", "low");
+      img.src = src;
+      return img;
+    });
+  }, [slideImageKey]);
+
   function onTouchStart(e: React.TouchEvent) {
     touchStartX.current = e.touches[0]?.clientX ?? null;
   }
