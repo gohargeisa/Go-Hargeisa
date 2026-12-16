@@ -1,3 +1,17 @@
+// ─── DISABLED (2026-11-29) ───────────────────────────────────────────────────
+// This one-off (August 2026) is obsolete and destructive: it keeps
+// grand-haadi-hotel — now permanently EXCLUDED by the owner — and deletes
+// every other hotel (including the seven approved drafts), every restaurant
+// (including active partners) and every cafe but one, using the service-role
+// key from .env.local (production on most machines), with no confirmation.
+// It refuses to run. Kept only as a historical record; do not re-enable.
+// (`true as boolean` keeps the rest type-checkable instead of "unreachable".)
+const DISABLED = true as boolean;
+if (DISABLED) {
+  console.error("scripts/restructure-to-official-partners.ts is disabled: obsolete and destructive (see the header).");
+  process.exit(1);
+}
+
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 /**

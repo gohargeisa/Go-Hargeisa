@@ -551,6 +551,7 @@ export async function ExcellenceCafeExperience({
           storeName={restaurant.name}
           categoryOrder={EXCELLENCE_CAFE_CATEGORY_ORDER}
           stickyTopPx={MENU_CATEGORY_NAV_TOP_PX}
+          restaurantLayout
         />
       </section>
 

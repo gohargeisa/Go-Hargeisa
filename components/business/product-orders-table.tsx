@@ -1,4 +1,5 @@
 "use client";
+import { formatTime } from "@/lib/i18n/format-date";
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -7,6 +8,7 @@ import { Check, ChevronDown, Trash2, X } from "lucide-react";
 import { WhatsAppIcon } from "@/components/shared/brand-icons";
 import { OrderItemThumb } from "@/components/shared/order-item-thumb";
 import { updateProductOrderStatus, deleteOldProductOrders, deleteProductOrder } from "@/lib/actions/product-orders";
+import { updateBranchOrderStatus } from "@/lib/actions/branches";
 import { toWhatsAppHref } from "@/lib/utils/whatsapp";
 import { fulfillmentCityLabel } from "@/lib/config/flormar-branches";
 import type { ProductOrder, OrderableListingType } from "@/types";
@@ -45,7 +47,7 @@ function formatDateTime(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const datePart = `${MONTH_ABBR[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
-  const timePart = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const timePart = formatTime(date, locale, { hour: "numeric", minute: "2-digit" });
   return `${datePart} · ${timePart}`;
 }
 
@@ -96,6 +98,8 @@ function OrderCard({
   t,
   tp,
   locale,
+  canAdvance = true,
+  canCancelOrder = true,
 }: {
   order: ProductOrder;
   isExpanded: boolean;
@@ -107,8 +111,10 @@ function OrderCard({
   t: ReturnType<typeof useTranslations>;
   tp: ReturnType<typeof useTranslations>;
   locale: string;
+  canAdvance?: boolean;
+  canCancelOrder?: boolean;
 }) {
-  const step = nextStep(order);
+  const step = canAdvance ? nextStep(order) : null;
   const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
@@ -196,7 +202,7 @@ function OrderCard({
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            {canCancel(order.status) && (
+            {canCancelOrder && canCancel(order.status) && (
               <button
                 type="button"
                 onClick={() => onStatusChange(order, "cancelled")}
@@ -270,11 +276,21 @@ export function ProductOrdersTable({
   listingId,
   orders,
   revalidatePath,
+  branchId,
+  permissions = { advance: true, cancel: true, delete: true },
 }: {
   listingType: OrderableListingType;
   listingId: string;
   orders: ProductOrder[];
   revalidatePath: string;
+  /** What the viewer may do (database-enforced as well): advance = move one
+   * step forward; cancel = cancel/reject. Business owner of a multi-branch
+   * business: neither (read-only). Branch staff: advance only. */
+  permissions?: { advance: boolean; cancel: boolean; delete: boolean };
+  /** Branch console: status changes go through the branch-scoped action
+   * (role re-checked per branch on the server) and deleting is not offered —
+   * branch roles keep order records. */
+  branchId?: string;
 }) {
   const t = useTranslations("businessDashboard");
   const tp = useTranslations("productOrder");
@@ -298,7 +314,12 @@ export function ProductOrdersTable({
 
   function onStatusChange(order: ProductOrder, status: ProductOrder["status"]) {
     startTransition(async () => {
-      await updateProductOrderStatus(order.id, listingType, listingId, status, [revalidatePath]);
+      if (branchId) {
+        const result = await updateBranchOrderStatus(branchId, order.id, status, [revalidatePath]);
+        if (!result.ok) alert(result.error);
+      } else {
+        await updateProductOrderStatus(order.id, listingType, listingId, status, [revalidatePath]);
+      }
       router.refresh();
     });
   }
@@ -354,6 +375,8 @@ export function ProductOrdersTable({
               t={t}
               tp={tp}
               locale={locale}
+              canAdvance={permissions.advance}
+              canCancelOrder={permissions.cancel}
             />
           ))}
         </div>
@@ -373,7 +396,7 @@ export function ProductOrdersTable({
               <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${oldSectionOpen ? "rotate-180" : ""}`} />
               {t("completedOldOrdersSection", { count: oldOrders.length })}
             </button>
-            <button
+            {!branchId && permissions.delete && <button
               type="button"
               onClick={onDeleteOld}
               disabled={isDeletingOld}
@@ -381,7 +404,7 @@ export function ProductOrdersTable({
             >
               <Trash2 size={13} aria-hidden="true" />
               {t("deleteOldOrdersAction", { count: oldOrders.length })}
-            </button>
+            </button>}
           </div>
 
           {oldSectionOpen && (
@@ -394,11 +417,13 @@ export function ProductOrdersTable({
                   onToggle={() => toggleExpanded(o.id)}
                   isPending={isPending}
                   onStatusChange={onStatusChange}
-                  onDelete={onDeleteOne}
+                  onDelete={branchId || !permissions.delete ? undefined : onDeleteOne}
                   contactHref={contactHref}
                   t={t}
                   tp={tp}
                   locale={locale}
+                  canAdvance={permissions.advance}
+                  canCancelOrder={permissions.cancel}
                 />
               ))}
             </div>

@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mapRestaurant, mapProduct, mapProductVariant, mapProductOption } from "./mappers";
 import type { Restaurant, Product } from "@/types";
+import { getPreviewMenuProducts, getPreviewRestaurant } from "@/lib/data/restaurant-menu-preview-fixture";
 
 /**
  * The Village Hargeisa's private preview (app/[locale]/preview/the-village)
@@ -31,6 +32,11 @@ import type { Restaurant, Product } from "@/types";
  * not derived from user input.
  */
 export async function getVillagePreviewData(): Promise<{ restaurant: Restaurant; products: Product[] } | null> {
+  // Local development preview only — returns before any client is created; see the fixture module.
+  const previewRestaurant = getPreviewRestaurant("the-village-hargeisa");
+  const previewProducts = getPreviewMenuProducts("the-village-hargeisa");
+  if (previewRestaurant && previewProducts) return { restaurant: previewRestaurant, products: previewProducts };
+
   const supabase = createAdminClient();
 
   const { data: row, error } = await supabase.from("restaurants").select("*").eq("slug", "the-village-hargeisa").maybeSingle();

@@ -34,6 +34,7 @@ function PremiumCafeCardBase({
   cafeId,
   locale,
   initiallyFavorited = false,
+  compactLayout = false,
   phone,
 }: {
   href: string;
@@ -49,6 +50,8 @@ function PremiumCafeCardBase({
   cafeId?: string;
   locale?: string;
   initiallyFavorited?: boolean;
+  /** Homepage 4-column grid: tighter padding, smaller title/image and buttons. Default layout unchanged. */
+  compactLayout?: boolean;
   phone?: string;
 }) {
   const t = useTranslations("listings");
@@ -61,7 +64,7 @@ function PremiumCafeCardBase({
   return (
     <AnimatedCard className="group flex h-full w-full min-w-[288px] flex-col overflow-hidden rounded-xl3 border border-ink/8 bg-white shadow-soft transition-shadow duration-300 ease-premium hover:border-primary/25 hover:shadow-card dark:border-white/10 dark:bg-white/[0.04]">
       {/* Image */}
-      <div className="relative h-64 shrink-0 overflow-hidden rounded-t-xl3 sm:h-[17rem]">
+      <div className={`relative shrink-0 overflow-hidden rounded-t-xl3 ${compactLayout ? "h-56" : "h-64 sm:h-[17rem]"}`}>
         {hasRealImage ? (
           <>
             {!loaded && (
@@ -123,10 +126,10 @@ function PremiumCafeCardBase({
       </div>
 
       {/* Body */}
-      <div className="flex flex-1 flex-col gap-5 p-6 sm:p-7">
+      <div className={`flex flex-1 flex-col ${compactLayout ? "gap-4 p-5" : "gap-5 p-6 sm:p-7"}`}>
         <div>
           <Link href={href}>
-            <h3 className="line-clamp-1 font-display text-2xl font-extrabold tracking-tight text-ink transition-colors group-hover:text-primary dark:text-white">
+            <h3 className={`line-clamp-1 font-display ${compactLayout ? "text-xl" : "text-2xl"} font-extrabold tracking-tight text-ink transition-colors group-hover:text-primary dark:text-white`}>
               {name}
             </h3>
           </Link>
@@ -168,12 +171,12 @@ function PremiumCafeCardBase({
 
         <div className="mt-auto flex flex-col gap-4 border-t border-ink/8 pt-5 dark:border-white/10">
           <div className={`grid gap-3 ${phone ? "grid-cols-2" : "grid-cols-1"}`}>
-            <SecondaryButton href={href} size="lg" compact>
+            <SecondaryButton href={href} size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
               {t("viewDetails")}
             </SecondaryButton>
 
             {phone && (
-              <PrimaryButton href={`tel:${phone}`} size="lg" compact>
+              <PrimaryButton href={`tel:${phone}`} size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
                 <Phone size={14} aria-hidden="true" />
                 {t("call")}
               </PrimaryButton>

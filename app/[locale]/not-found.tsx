@@ -4,6 +4,8 @@ import { useTranslations, useLocale } from "next-intl";
 import { Compass } from "lucide-react";
 import { AnimatedBackground } from "@/components/shared/animated-background";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/buttons";
+import { HtmlLangSync } from "@/components/shared/html-lang-sync";
+import { isLocale, defaultLocale } from "@/lib/i18n/config";
 
 export default function NotFound() {
   const t = useTranslations("errors");
@@ -12,6 +14,7 @@ export default function NotFound() {
 
   return (
     <div className="relative flex min-h-[70vh] items-center justify-center overflow-hidden">
+      <HtmlLangSync locale={isLocale(locale) ? locale : defaultLocale} title={`${t("notFoundTitle")} | Go Hargeisa`} />
       <AnimatedBackground variant="light" />
 
       <div className="container-px relative mx-auto flex justify-center">

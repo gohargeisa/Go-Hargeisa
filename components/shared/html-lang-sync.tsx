@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import type { Locale } from "@/lib/i18n/config";
+import { localeConfig, type Locale } from "@/lib/i18n/config";
 
 /**
  * app/layout.tsx (the true Next.js root, above the [locale] segment) hardcodes
@@ -19,10 +19,19 @@ import type { Locale } from "@/lib/i18n/config";
  * of screen-reader/assistive-tech use, without touching the shared root
  * layout other components rely on.
  */
-export function HtmlLangSync({ locale }: { locale: Locale }) {
+export function HtmlLangSync({ locale, title }: { locale: Locale; title?: string }) {
   useEffect(() => {
     document.documentElement.lang = locale;
+    // Same reasoning for direction: assistive tech and anything rendered
+    // outside the locale wrapper (portals on <body>) read it from <html>.
+    document.documentElement.dir = localeConfig[locale].dir;
   }, [locale]);
+
+  // Optional document title for screens that cannot export metadata
+  // (the not-found pages), so the browser tab is never blank.
+  useEffect(() => {
+    if (title) document.title = title;
+  }, [title]);
 
   return null;
 }

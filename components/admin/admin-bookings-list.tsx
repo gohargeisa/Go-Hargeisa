@@ -1,110 +1,34 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { useTranslations, useLocale } from "next-intl";
-import { Download, Eye, Loader2, Search } from "lucide-react";
-import { updateBookingStatus } from "@/lib/actions/business";
-import { ModalShell } from "@/components/shared/modal-shell";
-import type { Booking } from "@/types";
+import { useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { ChevronRight, Download, Search } from "lucide-react";
+import { BookingManagePanel } from "@/components/booking/booking-manage-panel";
+import { formatStayDate, STATUS_BADGE } from "@/lib/booking/format";
+import { formatMoney, nightsBetween } from "@/lib/booking/pricing";
+import type { Booking, BookingStatus } from "@/types";
 
-const STATUS_FILTERS: (Booking["status"] | "all")[] = ["all", "pending", "confirmed", "cancelled", "completed"];
-
-const STATUS_STYLES: Record<Booking["status"], string> = {
-  pending: "bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
-  confirmed: "bg-accent/10 text-accent-700 dark:bg-accent/15 dark:text-accent-400",
-  cancelled: "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300",
-  completed: "bg-secondary/15 text-secondary-700 dark:bg-white/10 dark:text-sand/70",
-};
-
-const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-// Deterministic, not locale-dependent — toLocaleDateString(undefined, ...)
-// resolves against the server process's own default ICU locale, not the
-// page's language, and can render Arabic month names on an English admin
-// screen (see components/business/reservations-table.tsx's identical fix).
-function formatDate(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  if (!y || !m || !d) return iso;
-  return `${MONTH_ABBR[m - 1]} ${d}, ${y}`;
-}
-
-function formatDateTime(iso: string, locale: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const datePart = formatDate(date.toISOString().slice(0, 10));
-  const timePart = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-  return `${datePart} · ${timePart}`;
-}
-
-function nightsBetween(checkIn: string, checkOut: string): number | null {
-  const start = new Date(`${checkIn}T00:00:00`);
-  const end = new Date(`${checkOut}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  const diff = Math.round((end.getTime() - start.getTime()) / 86400000);
-  return diff > 0 ? diff : null;
-}
-
-/** Every existing Booking field, platform-wide (Founder/Owner) view — reuses
- * the same ModalShell/field-row pattern as the owner-side BookingDetailModal
- * (components/business/bookings-table.tsx) instead of a separate admin-only
- * detail UI. */
-function AdminBookingDetailModal({ booking, onClose }: { booking: Booking; onClose: () => void }) {
-  const t = useTranslations("businessDashboard");
-  const ta = useTranslations("admin");
-  const locale = useLocale();
-  const nights = nightsBetween(booking.checkIn, booking.checkOut);
-  const rows: [string, string][] = [];
-  if (booking.bookingReference) rows.push([t("reference"), booking.bookingReference]);
-  if (booking.hotelName) rows.push([ta("bookingsColHotel"), booking.hotelName]);
-  rows.push(
-    [t("guestName"), booking.guestName],
-    [t("room"), booking.roomName ?? "—"],
-    [t("adults"), String(booking.adults)],
-    [t("children"), String(booking.children)],
-    [t("rooms"), String(booking.roomsCount)],
-    [t("checkIn"), formatDate(booking.checkIn)],
-    [t("checkOut"), formatDate(booking.checkOut)]
-  );
-  if (nights !== null) rows.push([t("nights"), String(nights)]);
-  rows.push([t("status"), t(`bookingStatus_${booking.status}`)]);
-  if (booking.guestPhone) rows.push([t("phone"), booking.guestPhone]);
-  if (booking.guestEmail) rows.push([t("email"), booking.guestEmail]);
-  if (booking.guestCountry) rows.push([t("guestCountry"), booking.guestCountry]);
-  if (booking.paymentStatus) rows.push([t("paymentStatus"), t(`paymentStatus_${booking.paymentStatus}`)]);
-  if (booking.notes) rows.push([t("notes"), booking.notes]);
-  if (booking.createdAt) rows.push([t("createdLabel"), formatDateTime(booking.createdAt, locale)]);
-
-  return (
-    <ModalShell title={t("bookingDetails")} onClose={onClose}>
-      <dl className="space-y-3 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-start justify-between gap-4 border-b border-ink/8 pb-2 dark:border-white/10">
-            <dt className="text-ink/50 dark:text-sand/50">{label}</dt>
-            <dd className="text-end font-medium">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </ModalShell>
-  );
-}
+const STATUSES: BookingStatus[] = ["pending", "confirmed", "rejected", "cancelled", "completed"];
 
 function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
+  // Neutralise spreadsheet formula injection from guest-entered text.
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 function exportCsv(bookings: Booking[]) {
   const header = [
-    "Reference", "Hotel", "Room", "Guest", "Phone", "Email", "Country",
-    "Check-in", "Check-out", "Adults", "Children", "Rooms", "Status", "Created",
+    "Reference", "Hotel", "Room", "Guest", "Phone", "Email", "Country", "Check-in", "Check-out", "Nights",
+    "Adults", "Children", "Rooms", "Status", "Price status", "Confirmed total", "Currency", "Payment method", "Created",
   ];
   const rows = bookings.map((b) => [
-    b.bookingReference ?? "", b.hotelName ?? "", b.roomName ?? "", b.guestName, b.guestPhone ?? "",
-    b.guestEmail ?? "", b.guestCountry ?? "", b.checkIn, b.checkOut, String(b.adults), String(b.children),
-    String(b.roomsCount), b.status, b.createdAt,
+    b.bookingReference ?? "", b.hotelName ?? "", b.roomName ?? "", b.guestName, b.guestPhone ?? "", b.guestEmail ?? "",
+    b.guestCountry ?? "", b.checkIn, b.checkOut, String(nightsBetween(b.checkIn, b.checkOut)), String(b.adults),
+    String(b.children), String(b.roomsCount), b.status, b.priceStatus ?? "", b.confirmedTotal != null ? String(b.confirmedTotal) : "",
+    b.confirmedCurrency ?? "", b.paymentMethod ?? "", b.createdAt,
   ]);
   const csv = [header, ...rows].map((row) => row.map((cell) => csvCell(String(cell))).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -113,32 +37,37 @@ function exportCsv(bookings: Booking[]) {
   URL.revokeObjectURL(url);
 }
 
-export function AdminBookingsList({ bookings }: { bookings: Booking[] }) {
-  const t = useTranslations("admin");
-  const router = useRouter();
+/**
+ * Platform admin booking dashboard: every hotel's booking requests, with
+ * status/hotel filters, reference/guest search, CSV export and the shared
+ * BookingManagePanel (status actions, confirmed price, notes, history,
+ * notification log). Guest contact details are only ever rendered here and in
+ * the hotel's own dashboard — both behind owner/staff-only access.
+ */
+export function AdminBookingsList({ bookings, hotels: hotelOptions = [] }: { bookings: Booking[]; hotels?: { id: string; name: string }[] }) {
+  const t = useTranslations("bookingAdmin");
+  const tr = useTranslations("bookingRequest");
+  const locale = useLocale();
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]>("all");
+  const [statusFilter, setStatusFilter] = useState<BookingStatus | "all">("all");
   const [hotelFilter, setHotelFilter] = useState("all");
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const [viewing, setViewing] = useState<Booking | null>(null);
-
-  function onChangeStatus(booking: Booking, status: Booking["status"]) {
-    if (!booking.hotelId || status === booking.status) return;
-    setPendingId(booking.id);
-    startTransition(async () => {
-      const result = await updateBookingStatus(booking.id, booking.hotelId!, status, [window.location.pathname]);
-      if (result.ok) router.refresh();
-      else alert(result.error ?? t("somethingWentWrong"));
-      setPendingId(null);
-    });
-  }
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const hotels = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, string>(hotelOptions.map((h) => [h.id, h.name]));
     for (const b of bookings) if (b.hotelId && b.hotelName) map.set(b.hotelId, b.hotelName);
-    return Array.from(map.entries());
-  }, [bookings]);
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [bookings, hotelOptions]);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: 0 };
+    for (const b of bookings) {
+      if (hotelFilter !== "all" && b.hotelId !== hotelFilter) continue;
+      c.all += 1;
+      c[b.status] = (c[b.status] ?? 0) + 1;
+    }
+    return c;
+  }, [bookings, hotelFilter]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -146,181 +75,137 @@ export function AdminBookingsList({ bookings }: { bookings: Booking[] }) {
       if (statusFilter !== "all" && b.status !== statusFilter) return false;
       if (hotelFilter !== "all" && b.hotelId !== hotelFilter) return false;
       if (!needle) return true;
-      return (
-        b.guestName.toLowerCase().includes(needle) ||
-        (b.bookingReference ?? "").toLowerCase().includes(needle) ||
-        (b.guestPhone ?? "").toLowerCase().includes(needle) ||
-        (b.guestEmail ?? "").toLowerCase().includes(needle) ||
-        (b.hotelName ?? "").toLowerCase().includes(needle)
-      );
+      return [b.bookingReference, b.guestName, b.guestPhone, b.guestEmail, b.hotelName, b.roomName]
+        .some((v) => (v ?? "").toLowerCase().includes(needle));
     });
   }, [bookings, query, statusFilter, hotelFilter]);
 
+  const open = openId ? bookings.find((b) => b.id === openId) ?? null : null;
+  const statusLabel = (s: string) => t(`status_${s}` as "status_pending");
+  const priceCell = (b: Booking) =>
+    b.confirmedTotal != null ? (
+      <span className="font-semibold" dir="ltr">{formatMoney(b.confirmedTotal, b.confirmedCurrency ?? "USD")}</span>
+    ) : (
+      <span className="text-xs text-amber-700 dark:text-amber-300">{b.priceStatus === "contact_for_pricing" ? tr("contactForPricing") : tr("priceSubjectToConfirmation")}</span>
+    );
+
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 items-center gap-2 rounded-full border border-ink/12 bg-white px-4 py-2.5 dark:border-white/15 dark:bg-white/5 sm:max-w-sm">
-          <Search size={16} className="shrink-0 text-ink/40 dark:text-sand/40" aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("bookingsSearchPlaceholder")}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-ink/40 dark:placeholder:text-sand/40"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => exportCsv(filtered)}
-          disabled={filtered.length === 0}
-          className="inline-flex items-center justify-center gap-1.5 rounded-full border border-ink/12 px-4 py-2.5 text-sm font-semibold transition-colors hover:border-primary hover:text-primary disabled:opacity-50 dark:border-white/15"
-        >
-          <Download size={14} aria-hidden="true" /> {t("exportCsv")}
-        </button>
-      </div>
-
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        {STATUS_FILTERS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setStatusFilter(s)}
-            className={`inline-flex items-center rounded-full border px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors ${
-              statusFilter === s
-                ? "border-transparent bg-primary text-white"
-                : "border-ink/10 text-ink/60 hover:border-primary/40 dark:border-white/15 dark:text-sand/60"
-            }`}
-          >
-            {s === "all" ? t("allStatuses") : t(`bookingStatus_${s}` as "bookingStatus_pending")}
+      {/* Summary */}
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {STATUSES.map((s) => (
+          <button key={s} type="button" onClick={() => setStatusFilter(statusFilter === s ? "all" : s)} aria-pressed={statusFilter === s}
+            className={`rounded-2xl border p-4 text-start transition-all ${statusFilter === s ? "border-primary bg-primary/5 shadow-soft" : "border-ink/8 bg-white hover:border-primary/40 dark:border-white/10 dark:bg-white/[0.03]"}`}>
+            <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${STATUS_BADGE[s]}`}>{statusLabel(s)}</span>
+            <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{counts[s] ?? 0}</p>
           </button>
         ))}
-        {hotels.length > 1 && (
-          <select
-            value={hotelFilter}
-            onChange={(e) => setHotelFilter(e.target.value)}
-            className="h-8 rounded-full border border-ink/10 bg-transparent px-3 text-xs font-semibold outline-none dark:border-white/15"
-          >
+      </div>
+
+      {/* Filters */}
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="flex flex-1 items-center gap-2 rounded-full border border-ink/12 bg-white px-4 py-2.5 dark:border-white/15 dark:bg-white/5">
+          <Search size={16} className="shrink-0 text-ink/40 dark:text-sand/40" aria-hidden="true" />
+          <label htmlFor="bookings-search" className="sr-only">{t("searchPlaceholder")}</label>
+          <input id="bookings-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("searchPlaceholder")}
+            className="w-full bg-transparent text-sm outline-none placeholder:text-ink/40 dark:placeholder:text-sand/40" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="bookings-hotel" className="sr-only">{t("filterHotel")}</label>
+          <select id="bookings-hotel" value={hotelFilter} onChange={(e) => setHotelFilter(e.target.value)}
+            className="h-10 max-w-[16rem] rounded-full border border-ink/12 bg-white px-4 text-sm font-semibold outline-none dark:border-white/15 dark:bg-white/5">
             <option value="all">{t("allHotels")}</option>
-            {hotels.map(([id, name]) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
+            {hotels.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-        )}
+          <label htmlFor="bookings-status" className="sr-only">{t("filterStatus")}</label>
+          <select id="bookings-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as BookingStatus | "all")}
+            className="h-10 rounded-full border border-ink/12 bg-white px-4 text-sm font-semibold outline-none dark:border-white/15 dark:bg-white/5">
+            <option value="all">{t("allStatuses")} ({counts.all ?? 0})</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)} ({counts[s] ?? 0})</option>)}
+          </select>
+          <button type="button" onClick={() => exportCsv(filtered)} disabled={filtered.length === 0}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-ink/12 px-4 text-sm font-semibold transition-colors hover:border-primary hover:text-primary disabled:opacity-50 dark:border-white/15">
+            <Download size={14} aria-hidden="true" /> {t("exportCsv")}
+          </button>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl2 border border-dashed border-ink/15 p-10 text-center dark:border-white/15">
-          <p className="font-semibold">{t("noBookingsMatch")}</p>
+        <div className="rounded-2xl border border-dashed border-ink/15 bg-white/60 p-12 text-center dark:border-white/15 dark:bg-white/[0.02]">
+          <p className="font-semibold">{bookings.length === 0 ? t("emptyTitle") : t("noMatch")}</p>
+          <p className="mx-auto mt-1 max-w-md text-sm text-ink/55 dark:text-sand/55">{bookings.length === 0 ? t("emptyBody") : t("noMatchBody")}</p>
         </div>
       ) : (
         <>
-          {/* Mobile: card stack (< sm) — a horizontally-scrolling table is
-              workable on a phone but every control ends up too small/close
-              together to hit reliably (same rationale as AdminListTable). */}
-          <div className="flex flex-col gap-3 sm:hidden">
+          {/* Phone + tablet cards */}
+          <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {filtered.map((b) => (
-              <div key={b.id} className="rounded-xl2 border border-ink/8 bg-white p-4 dark:border-white/10 dark:bg-white/[0.03]">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{b.guestName}</p>
-                    <p className="truncate text-xs text-ink/50 dark:text-sand/50">{b.hotelName ?? "—"}{b.roomName ? ` · ${b.roomName}` : ""}</p>
-                    <p className="mt-0.5 font-mono text-[11px] text-ink/40 dark:text-sand/40">{b.bookingReference ?? "—"}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setViewing(b)}
-                    aria-label={t("productOrdersViewDetails")}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ink/15 text-ink/60 dark:border-white/20 dark:text-sand/60"
-                  >
-                    <Eye size={14} aria-hidden="true" />
-                  </button>
-                </div>
-                <p className="mt-2 text-xs text-ink/60 dark:text-sand/60">
-                  {formatDate(b.checkIn)} → {formatDate(b.checkOut)}
-                </p>
-                <div className="mt-2.5 flex items-center gap-2 border-t border-ink/8 pt-2.5 dark:border-white/10">
-                  <select
-                    value={b.status}
-                    disabled={!b.hotelId || (isPending && pendingId === b.id)}
-                    onChange={(e) => onChangeStatus(b, e.target.value as Booking["status"])}
-                    className={`w-full rounded-full border-0 px-2.5 py-1.5 text-xs font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[b.status]}`}
-                  >
-                    {(["pending", "confirmed", "cancelled", "completed"] as const).map((s) => (
-                      <option key={s} value={s}>
-                        {t(`bookingStatus_${s}` as "bookingStatus_pending")}
-                      </option>
-                    ))}
-                  </select>
-                  {isPending && pendingId === b.id && <Loader2 size={14} className="shrink-0 animate-spin text-ink/40" />}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Desktop/tablet: table (>= sm) */}
-          <div className="hidden overflow-x-auto rounded-xl2 border border-ink/8 dark:border-white/10 sm:block">
-          <table className="w-full text-start text-sm">
-            <thead className="border-b border-ink/8 bg-ink/[0.02] text-xs uppercase tracking-wide text-ink/50 dark:border-white/10 dark:bg-white/[0.03] dark:text-sand/50">
-              <tr>
-                <th className="px-4 py-3 text-start font-semibold">{t("bookingsColReference")}</th>
-                <th className="px-4 py-3 text-start font-semibold">{t("bookingsColHotel")}</th>
-                <th className="px-4 py-3 text-start font-semibold">{t("bookingsColGuest")}</th>
-                <th className="px-4 py-3 text-start font-semibold">{t("bookingsColDates")}</th>
-                <th className="px-4 py-3 text-start font-semibold">{t("bookingsColStatus")}</th>
-                <th className="px-4 py-3 text-end font-semibold">{t("colActions")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink/5 dark:divide-white/5">
-              {filtered.map((b) => (
-                <tr key={b.id}>
-                  <td className="px-4 py-3 font-mono text-xs">{b.bookingReference ?? "—"}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{b.hotelName ?? "—"}</p>
-                    {b.roomName && <p className="text-xs text-ink/50 dark:text-sand/50">{b.roomName}</p>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{b.guestName}</p>
-                    <p className="text-xs text-ink/50 dark:text-sand/50">{b.guestPhone ?? b.guestEmail ?? "—"}</p>
-                  </td>
-                  <td className="px-4 py-3 text-xs">
-                    {formatDate(b.checkIn)} → {formatDate(b.checkOut)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={b.status}
-                        disabled={!b.hotelId || (isPending && pendingId === b.id)}
-                        onChange={(e) => onChangeStatus(b, e.target.value as Booking["status"])}
-                        className={`rounded-full border-0 px-2.5 py-1 text-[11px] font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[b.status]}`}
-                      >
-                        {(["pending", "confirmed", "cancelled", "completed"] as const).map((s) => (
-                          <option key={s} value={s}>
-                            {t(`bookingStatus_${s}` as "bookingStatus_pending")}
-                          </option>
-                        ))}
-                      </select>
-                      {isPending && pendingId === b.id && <Loader2 size={12} className="animate-spin text-ink/40" />}
+              <li key={b.id}>
+                <button type="button" onClick={() => setOpenId(b.id)} className="w-full rounded-2xl border border-ink/8 bg-white p-4 text-start transition-colors hover:border-primary/40 dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{b.guestName}</p>
+                      <p className="truncate text-xs text-ink/55 dark:text-sand/55">{b.hotelName ?? "—"}{b.roomName ? ` · ${b.roomName}` : ""}</p>
                     </div>
-                  </td>
-                  <td className="px-4 py-3 text-end">
-                    <button
-                      type="button"
-                      onClick={() => setViewing(b)}
-                      aria-label={t("productOrdersViewDetails")}
-                      title={t("productOrdersViewDetails")}
-                      className="ms-auto flex h-8 w-8 items-center justify-center rounded-full border border-ink/15 text-ink/60 transition-colors hover:border-primary hover:text-primary dark:border-white/20 dark:text-sand/60"
-                    >
-                      <Eye size={14} aria-hidden="true" />
-                    </button>
-                  </td>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${STATUS_BADGE[b.status]}`}>{statusLabel(b.status)}</span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2 text-xs text-ink/60 dark:text-sand/60">
+                    <span>{formatStayDate(b.checkIn, locale)} → {formatStayDate(b.checkOut, locale)}</span>
+                    <span className="font-mono text-[11px] text-ink/45 dark:text-sand/45">{b.bookingReference}</span>
+                  </div>
+                  <div className="mt-2 border-t border-ink/8 pt-2 dark:border-white/10">{priceCell(b)}</div>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-ink/8 bg-white dark:border-white/10 dark:bg-white/[0.02] lg:block">
+            <table className="w-full text-sm">
+              <thead className="border-b border-ink/8 bg-ink/[0.02] text-xs uppercase tracking-wide text-ink/50 dark:border-white/10 dark:bg-white/[0.03] dark:text-sand/50">
+                <tr>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colReference")}</th>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colHotelRoom")}</th>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colGuest")}</th>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colDates")}</th>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colPrice")}</th>
+                  <th className="px-4 py-3 text-start font-semibold">{t("colStatus")}</th>
+                  <th className="px-4 py-3"><span className="sr-only">{t("open")}</span></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-ink/5 dark:divide-white/5">
+                {filtered.map((b) => (
+                  <tr key={b.id} onClick={() => setOpenId(b.id)} className="cursor-pointer transition-colors hover:bg-primary/[0.03]">
+                    <td className="px-4 py-3 font-mono text-xs">{b.bookingReference ?? "—"}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{b.hotelName ?? "—"}</p>
+                      <p className="text-xs text-ink/50 dark:text-sand/50">{b.roomName ?? tr("anyRoom")}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{b.guestName}</p>
+                      <p className="text-xs text-ink/50 dark:text-sand/50">{tr("guestsSummary", { adults: b.adults, children: b.children })}</p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs">
+                      {formatStayDate(b.checkIn, locale)} → {formatStayDate(b.checkOut, locale)}
+                      <p className="text-ink/45 dark:text-sand/45">{tr("nightsCount", { count: nightsBetween(b.checkIn, b.checkOut) })}</p>
+                    </td>
+                    <td className="px-4 py-3">{priceCell(b)}</td>
+                    <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${STATUS_BADGE[b.status]}`}>{statusLabel(b.status)}</span></td>
+                    <td className="px-4 py-3 text-end">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setOpenId(b.id); }} aria-label={t("open")}
+                        className="ms-auto flex h-8 w-8 items-center justify-center rounded-full border border-ink/15 text-ink/60 hover:border-primary hover:text-primary dark:border-white/20 dark:text-sand/60">
+                        <ChevronRight size={15} aria-hidden="true" className="rtl:-scale-x-100" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </>
       )}
 
-      {viewing && <AdminBookingDetailModal booking={viewing} onClose={() => setViewing(null)} />}
+      {open && <BookingManagePanel booking={open} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

@@ -1,10 +1,23 @@
 import createNextIntlPlugin from "next-intl/plugin";
 
+import { assertLocalTestEnv } from "./scripts/local-test-guard.mjs";
+
 const withNextIntl = createNextIntlPlugin("./lib/i18n/request.ts");
+
+// Local booking-test mode (started only by scripts/dev-local-test.mjs, which
+// sets GH_LOCAL_TEST=1 and NODE_ENV=test). Next.js has already loaded its env
+// files when this runs, so the guard sees the FINAL environment: anything but
+// a local Supabase, or any email key, stops the server. With GH_LOCAL_TEST
+// unset (production, Vercel, normal `next dev`) none of this applies.
+const LOCAL_TEST = process.env.GH_LOCAL_TEST === "1";
+if (LOCAL_TEST) assertLocalTestEnv(process.env);
+const localSupabaseOrigin = LOCAL_TEST ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : null;
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Separate build folder in local test mode, so it can run next to `next dev`.
+  ...(LOCAL_TEST ? { distDir: ".next-test" } : {}),
   images: {
     formats: ["image/avif", "image/webp"],
     // Default is 60s. Listing photos rarely change once published, so the
@@ -112,6 +125,8 @@ const nextConfig = {
     // embed">, so that host must be allowed in frame-src below, the same
     // way the YouTube embed already is.
     const connectSrc = ["'self'", "https://*.supabase.co", "wss://*.supabase.co"];
+    // Local booking-test mode only: the local Supabase API (validated above).
+    if (localSupabaseOrigin) connectSrc.push(localSupabaseOrigin, localSupabaseOrigin.replace(/^http/, "ws"));
     const imgSrc = [
       "'self'",
       "data:",
@@ -203,7 +218,15 @@ const nextConfig = {
       `base-uri 'self'`,
       `form-action 'self'`,
       `frame-ancestors 'self'`,
-      `upgrade-insecure-requests`,
+      // Production only (same dev-only relaxation pattern as scriptSrc
+      // above): this directive makes the browser rewrite every http://
+      // subresource to https://. Browsers exempt `localhost`, but when the
+      // dev server is opened over plain HTTP from another device on the
+      // network (e.g. http://192.168.x.x:3000 on a phone), every CSS, JS and
+      // image request was upgraded to https://<lan-ip>:3000 and failed with
+      // ERR_SSL_PROTOCOL_ERROR — an unstyled, script-less page. Production is
+      // served over HTTPS, so it keeps the directive unchanged.
+      ...(process.env.NODE_ENV === "production" ? [`upgrade-insecure-requests`] : []),
     ].join("; ");
 
     return [

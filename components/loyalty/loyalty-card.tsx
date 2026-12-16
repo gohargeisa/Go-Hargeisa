@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/i18n/format-number";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { Locale } from "@/lib/i18n/config";
@@ -137,7 +138,7 @@ export function LoyaltyCard({
                 : "mt-0.5 text-3xl sm:text-4xl"
             }`}
           >
-            {points.toLocaleString(locale)}
+            {formatNumber(points, locale)}
           </p>
         </div>
         {tierLabel && (

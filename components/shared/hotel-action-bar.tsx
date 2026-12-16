@@ -50,6 +50,7 @@ export async function HotelActionBar({
   website,
   email,
   whatsappFallback,
+  whatsappOverride,
   showPrimary = true,
   primaryLabel,
   reserveLabel,
@@ -70,6 +71,10 @@ export async function HotelActionBar({
   website?: string;
   email?: string;
   whatsappFallback?: string;
+  /** Optional, used only by the admin presentation mode: a verified
+   * WhatsApp number (string) or none at all (null). When undefined — every
+   * public page — the original phone/fallback behaviour is unchanged. */
+  whatsappOverride?: string | null;
   showPrimary?: boolean;
   primaryLabel?: string;
   /** Label for the Reserve a Table button specifically — used whether it
@@ -93,7 +98,7 @@ export async function HotelActionBar({
   const tc = await getTranslations("common");
 
   const booking = getBookingHref({ website, phone });
-  const whatsappNumber = phone || whatsappFallback;
+  const whatsappNumber = whatsappOverride !== undefined ? whatsappOverride : phone || whatsappFallback;
   const whatsappHref = whatsappNumber
     ? toWhatsAppHref(whatsappNumber, `Hi, I'd like to know more about ${name}.`)
     : undefined;

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapArticle } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { articles as mockArticles } from "@/lib/mock-data";
 import type { Article } from "@/types";
 
@@ -11,7 +12,7 @@ export async function getArticles(): Promise<Article[]> {
   const supabase = createPublicClient();
   const { data, error } = await supabase
     .from("articles")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("status", "published")
     .order("published_at", { ascending: false });
 
@@ -19,7 +20,8 @@ export async function getArticles(): Promise<Article[]> {
     if (process.env.NODE_ENV === "development") console.error("getArticles:", error.message);
     return [];
   }
-  return (data ?? []).map((row: any) => mapArticle(row, row.profiles?.full_name ?? "Go Hargeisa Editorial"));
+  const names = await getPublicDisplayNames(supabase, (data ?? []).map((row: any) => row.author_id));
+  return (data ?? []).map((row: any) => mapArticle(row, names.get(row.author_id) ?? "Go Hargeisa Editorial"));
 }
 
 type ArticleWithBody = Article & { body: string };
@@ -33,12 +35,13 @@ async function _getArticleBySlug(slug: string): Promise<ArticleWithBody | null> 
   const supabase = createPublicClient();
   const { data, error } = await supabase
     .from("articles")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("slug", slug)
     .single();
 
   if (error || !data) return null;
-  return { ...mapArticle(data, data.profiles?.full_name ?? "Go Hargeisa Editorial"), body: data.body };
+  const names = await getPublicDisplayNames(supabase, [data.author_id]);
+  return { ...mapArticle(data, names.get(data.author_id) ?? "Go Hargeisa Editorial"), body: data.body };
 }
 
 /** Cached per-request: dedupes calls from generateMetadata + the page itself. */

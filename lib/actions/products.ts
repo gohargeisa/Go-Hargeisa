@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { hasBusinessGrantPermission } from "@/lib/data/access-control";
+import { isBrandSupervisorOf } from "@/lib/auth/brand-supervisor";
 import { validateProductListing, qualityStatusFor, type QualityStatus } from "@/lib/validation/partner-quality";
 import type { ProductCategory, ProductGender, GalleryImage, OrderableListingType } from "@/types";
 
@@ -62,6 +63,9 @@ async function assertCanManageProduct(listingId: string, listingType: ProductLis
     const { data: listing } = await supabase.from(table).select("owner_id").eq("id", listingId).single();
     if ((listing as { owner_id: string | null } | null)?.owner_id === user.id) return supabase;
   }
+
+  // Central supervisor of THIS business (database-answered; multi-branch only).
+  if (await isBrandSupervisorOf(supabase, listingType, listingId)) return supabase;
 
   if (await hasBusinessGrantPermission(user.id, listingType, listingId, "businesses_edit")) return supabase;
 
@@ -167,6 +171,95 @@ export async function updateProduct(
   return { ok: true, qualityStatus: gate.qualityStatus, qualityIssues: gate.qualityIssues };
 }
 
+/** Fields the product list can change in place, without opening the full form. Images, names,
+ * descriptions and everything else are never touched by these quick edits. */
+export interface ProductQuickPatch {
+  price?: number | null;
+  isAvailable?: boolean;
+  isHidden?: boolean;
+}
+
+/**
+ * Quick in-list edit (retail price / availability / show-hide). Same authorization as
+ * updateProduct, plus an explicit check that the product belongs to `listingId`. The quality gate
+ * runs on the merged result, so a product can't become visible without a valid price/name.
+ */
+export async function quickUpdateProduct(
+  productId: string,
+  listingId: string,
+  patch: ProductQuickPatch,
+  revalidatePaths: string[],
+  listingType: ProductListingType = "city_service"
+): Promise<ProductSaveResult> {
+  const supabase = await assertCanManageProduct(listingId, listingType);
+
+  const { data: current, error: readError } = await supabase
+    .from("products")
+    .select("name, price, is_hidden, listing_id, listing_type")
+    .eq("id", productId)
+    .single();
+  const row = current as { name: string; price: number | null; is_hidden: boolean; listing_id: string; listing_type: string } | null;
+  if (readError || !row) return { ok: false, error: readError?.message ?? "Product not found." };
+  if (row.listing_id !== listingId || row.listing_type !== listingType) return { ok: false, error: "Not authorized." };
+
+  if (patch.price !== undefined && patch.price !== null && (!Number.isFinite(patch.price) || patch.price < 0)) {
+    return { ok: false, error: "Enter a valid price." };
+  }
+  const merged = {
+    name: row.name,
+    price: patch.price !== undefined ? patch.price : row.price,
+    isHidden: patch.isHidden !== undefined ? patch.isHidden : row.is_hidden,
+  };
+  const quality = validateProductListing({ name: merged.name, price: merged.price ?? null });
+  if (!merged.isHidden && quality.errors.length > 0) {
+    return { ok: false, error: `Can't publish yet: ${quality.errors.map((e) => e.message).join(" ")}` };
+  }
+
+  const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (patch.price !== undefined) update.price = patch.price;
+  if (patch.isAvailable !== undefined) update.is_available = patch.isAvailable;
+  if (patch.isHidden !== undefined) update.is_hidden = patch.isHidden;
+
+  const { error } = await supabase.from("products").update(update as never).eq("id", productId);
+  if (error) return { ok: false, error: error.message };
+
+  for (const path of revalidatePaths) revalidatePath(path);
+  return { ok: true };
+}
+
+/**
+ * Enable/disable one shade (product_variants.is_available) — the existing column the storefront
+ * and checkout already honour. Nothing else on the variant (image, name, price) is changed.
+ * RLS ("Owners manage variants of their own products") is the authoritative gate; the explicit
+ * checks below make the action fail clearly instead of silently updating nothing.
+ */
+export async function setVariantAvailability(
+  variantId: string,
+  productId: string,
+  listingId: string,
+  isAvailable: boolean,
+  revalidatePaths: string[],
+  listingType: ProductListingType = "city_service"
+): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await assertCanManageProduct(listingId, listingType);
+
+  const [{ data: variant }, { data: product }] = await Promise.all([
+    supabase.from("product_variants").select("product_id").eq("id", variantId).single(),
+    supabase.from("products").select("listing_id, listing_type").eq("id", productId).single(),
+  ]);
+  const v = variant as { product_id: string } | null;
+  const p = product as { listing_id: string; listing_type: string } | null;
+  if (!v || !p || v.product_id !== productId || p.listing_id !== listingId || p.listing_type !== listingType) {
+    return { ok: false, error: "Not authorized." };
+  }
+
+  const { error } = await supabase.from("product_variants").update({ is_available: isAvailable } as never).eq("id", variantId);
+  if (error) return { ok: false, error: error.message };
+
+  for (const path of revalidatePaths) revalidatePath(path);
+  return { ok: true };
+}
+
 export async function deleteProduct(
   productId: string,
   listingId: string,
@@ -178,6 +271,52 @@ export async function deleteProduct(
   const { error } = await supabase.from("products").delete().eq("id", productId);
   if (error) return { ok: false, error: error.message };
 
+  for (const path of revalidatePaths) revalidatePath(path);
+  return { ok: true };
+}
+
+/** Descriptive product content — the only product fields a multi-branch business's owner may edit
+ * (names, descriptions, images, featured status). Prices, availability, visibility, stock,
+ * category etc. are never sent, so this can't change them; the database trigger
+ * guard_shared_catalogue_product enforces the same limit for every write path. */
+export interface ProductContentPatch {
+  name: string;
+  nameAr?: string;
+  nameSo?: string;
+  description?: string;
+  descriptionAr?: string;
+  descriptionSo?: string;
+  image?: string;
+  isFeatured?: boolean;
+}
+
+export async function updateProductContent(
+  productId: string,
+  listingId: string,
+  patch: ProductContentPatch,
+  revalidatePaths: string[],
+  listingType: ProductListingType = "city_service"
+): Promise<ProductSaveResult> {
+  const supabase = await assertCanManageProduct(listingId, listingType);
+  if (!patch.name?.trim()) return { ok: false, error: "A product name is required." };
+  const { data, error } = await supabase
+    .from("products")
+    .update({
+      name: patch.name.trim(),
+      name_ar: patch.nameAr?.trim() || null,
+      name_so: patch.nameSo?.trim() || null,
+      description: patch.description?.trim() || null,
+      description_ar: patch.descriptionAr?.trim() || null,
+      description_so: patch.descriptionSo?.trim() || null,
+      image: patch.image?.trim() || null,
+      ...(patch.isFeatured !== undefined ? { is_featured: patch.isFeatured } : null),
+      updated_at: new Date().toISOString(),
+    } as never)
+    .eq("id", productId)
+    .eq("listing_id", listingId)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: "Not authorized." };
   for (const path of revalidatePaths) revalidatePath(path);
   return { ok: true };
 }

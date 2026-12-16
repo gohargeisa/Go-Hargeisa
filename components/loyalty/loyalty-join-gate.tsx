@@ -1,4 +1,5 @@
 "use client";
+import { formatNumber } from "@/lib/i18n/format-number";
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Image from "next/image";
@@ -74,7 +75,7 @@ export function LoyaltyJoinGate({
         setJoined(true);
         showToast(
           "success",
-          welcomeBonus > 0 ? t("joinSuccessToast", { points: welcomeBonus.toLocaleString(locale) }) : t("youAreAMember")
+          welcomeBonus > 0 ? t("joinSuccessToast", { points: formatNumber(welcomeBonus, locale) }) : t("youAreAMember")
         );
         // Brief "You're a member" success state before the page swaps to the
         // full membership dashboard (ctx.member becomes non-null), so the
@@ -128,7 +129,7 @@ export function LoyaltyJoinGate({
           {welcomeBonus > 0 && (
             <p className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-primary/8 px-4 py-3 text-sm font-semibold text-primary-700 dark:text-primary-300">
               <Gift size={16} aria-hidden="true" />
-              {t("welcomeBonus", { points: welcomeBonus.toLocaleString(locale) })}
+              {t("welcomeBonus", { points: formatNumber(welcomeBonus, locale) })}
             </p>
           )}
 
@@ -149,7 +150,7 @@ export function LoyaltyJoinGate({
                   >
                     {tier.name}
                     <span className="text-ink/40 dark:text-sand/40">
-                      {tier.minPoints === 0 ? t("tierStart") : `${tier.minPoints.toLocaleString(locale)}+`}
+                      {tier.minPoints === 0 ? t("tierStart") : `${formatNumber(tier.minPoints, locale)}+`}
                     </span>
                   </span>
                 ))}

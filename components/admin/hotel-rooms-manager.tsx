@@ -9,8 +9,9 @@ import { ImageUploader } from "@/components/shared/image-uploader";
 import { uploadImage } from "@/lib/supabase/storage";
 import { Field, TagInput, inputClass } from "@/components/admin/form-shared";
 import { roomTypeLabel, ROOM_TYPE_ORDER } from "@/lib/utils/room-type";
+import { ROOM_AMENITY_CODES, ROOM_AMENITY_ICON } from "@/lib/config/room-amenities";
 import type { Locale } from "@/lib/i18n/config";
-import type { RoomType } from "@/types";
+import type { RoomType, VerificationStatus } from "@/types";
 
 export interface HotelRoomManagerRow extends HotelRoomInput {
   id: string;
@@ -32,7 +33,39 @@ const BLANK: HotelRoomInput = {
   totalRooms: 1,
   roomType: "standard",
   isAvailable: true,
+  bedCount: undefined,
+  currency: "USD",
+  amenities: [],
+  dataSource: "",
+  verificationStatus: "unverified",
+  verificationNotes: "",
 };
+
+// Admin-only screen (English, like the rest of this manager).
+const ROOM_AMENITY_LABELS: Record<(typeof ROOM_AMENITY_CODES)[number], string> = {
+  private_bathroom: "Private bathroom",
+  air_conditioning: "Air conditioning",
+  wifi: "Wi-Fi",
+  tv: "TV",
+  breakfast_included: "Breakfast included",
+  balcony: "Balcony",
+  minibar: "Mini-bar",
+  mini_fridge: "Mini fridge",
+  safe: "In-room safe",
+  work_desk: "Work desk",
+  tea_coffee: "Tea & coffee",
+  telephone: "Telephone",
+  hairdryer: "Hairdryer",
+  iron: "Iron",
+  microwave: "Microwave",
+  non_smoking: "Non-smoking",
+};
+
+const VERIFICATION_OPTIONS: { value: VerificationStatus; label: string }[] = [
+  { value: "unverified", label: "Unverified" },
+  { value: "needs_verification", label: "Needs verification" },
+  { value: "verified", label: "Verified with the hotel" },
+];
 
 const FEATURE_SUGGESTIONS = [
   "Free WiFi",
@@ -57,11 +90,15 @@ export function HotelRoomsManager({
   locale,
   initialRooms,
   revalidatePaths,
+  storageFolder = "hotel-rooms",
 }: {
   hotelId: string;
   locale: Locale;
   initialRooms: HotelRoomManagerRow[];
   revalidatePaths: string[];
+  /** Storage folder for this hotel's room photos — the edit page passes
+   * `hotels/<slug>/rooms` so each hotel's media stays grouped together. */
+  storageFolder?: string;
 }) {
   const [rooms, setRooms] = useState(initialRooms);
   useEffect(() => setRooms(initialRooms), [initialRooms]);
@@ -92,6 +129,12 @@ export function HotelRoomsManager({
         totalRooms: room.totalRooms,
         roomType: room.roomType,
         isAvailable: room.isAvailable,
+        bedCount: room.bedCount,
+        currency: room.currency ?? "USD",
+        amenities: room.amenities ?? [],
+        dataSource: room.dataSource ?? "",
+        verificationStatus: room.verificationStatus ?? "unverified",
+        verificationNotes: room.verificationNotes ?? "",
       });
     } else {
       setEditingId("new");
@@ -159,6 +202,7 @@ export function HotelRoomsManager({
               onCancel={() => setEditingId(null)}
               isPending={isPending}
               error={error}
+              storageFolder={storageFolder}
             />
           ) : (
             <div
@@ -185,14 +229,15 @@ export function HotelRoomsManager({
                   </span>
                 </div>
                 <p className="text-xs text-ink/50 dark:text-sand/50">
-                  {room.maxGuests} guests
+                  {room.maxGuests ? `${room.maxGuests} guests` : "Occupancy not set"}
                   {room.bedType ? ` • ${room.bedType}` : ""}
                   {room.pricePerNight
                     ? room.discountPrice
-                      ? ` • $${room.discountPrice}/night (was $${room.pricePerNight})`
-                      : ` • $${room.pricePerNight}/night`
-                    : ""}
+                      ? ` • ${room.currency ?? "USD"} ${room.discountPrice}/night (was ${room.pricePerNight})`
+                      : ` • ${room.currency ?? "USD"} ${room.pricePerNight}/night`
+                    : " • No price"}
                   {` • ${room.totalRooms ?? 1} room${(room.totalRooms ?? 1) === 1 ? "" : "s"} total`}
+                  {room.verificationStatus === "verified" ? " • Verified" : " • Needs verification"}
                 </p>
               </div>
               <button
@@ -225,6 +270,7 @@ export function HotelRoomsManager({
             onCancel={() => setEditingId(null)}
             isPending={isPending}
             error={error}
+            storageFolder={storageFolder}
           />
         )}
       </div>
@@ -240,6 +286,7 @@ function RoomForm({
   onCancel,
   isPending,
   error,
+  storageFolder,
 }: {
   draft: HotelRoomInput;
   locale: Locale;
@@ -248,6 +295,7 @@ function RoomForm({
   onCancel: () => void;
   isPending: boolean;
   error: string | null;
+  storageFolder: string;
 }) {
   function update<K extends keyof HotelRoomInput>(key: K, value: HotelRoomInput[K]) {
     setDraft({ ...draft, [key]: value });
@@ -262,7 +310,7 @@ function RoomForm({
     if (!file) return;
     setUploadingGalleryPhoto(true);
     try {
-      const url = await uploadImage(file, { bucket: "listing-images", folder: "hotel-rooms/gallery" });
+      const url = await uploadImage(file, { bucket: "listing-images", folder: `${storageFolder}/gallery` });
       update("images", [...images, url]);
     } finally {
       setUploadingGalleryPhoto(false);
@@ -272,7 +320,7 @@ function RoomForm({
 
   return (
     <div className="space-y-3 rounded-xl2 border border-primary/30 bg-primary/5 p-4">
-      <ImageUploader folder="hotel-rooms" value={draft.image ?? ""} onChange={(url) => update("image", url)} label="Room cover image" />
+      <ImageUploader folder={storageFolder} value={draft.image ?? ""} onChange={(url) => update("image", url)} label="Room cover image" />
 
       <div>
         <label className="mb-1.5 block text-xs font-semibold text-ink/60 dark:text-sand/60">Additional room photos</label>
@@ -365,9 +413,10 @@ function RoomForm({
           <input
             type="number"
             min={1}
-            value={draft.maxGuests}
-            onChange={(e) => update("maxGuests", Number(e.target.value) || 1)}
+            value={draft.maxGuests || ""}
+            onChange={(e) => update("maxGuests", e.target.value ? Number(e.target.value) : 0)}
             className={inputClass}
+            placeholder="Not verified"
           />
         </Field>
         <Field label="Bathrooms">
@@ -419,8 +468,97 @@ function RoomForm({
         </Field>
       </div>
 
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Number of beds">
+          <input
+            type="number"
+            min={1}
+            value={draft.bedCount ?? ""}
+            onChange={(e) => update("bedCount", e.target.value ? Number(e.target.value) : undefined)}
+            className={inputClass}
+            placeholder="Not verified"
+          />
+        </Field>
+        <Field label="Currency">
+          <input
+            value={draft.currency ?? "USD"}
+            maxLength={3}
+            onChange={(e) => update("currency", e.target.value.toUpperCase())}
+            className={inputClass}
+            placeholder="USD"
+          />
+        </Field>
+      </div>
+
+      <fieldset>
+        <legend className="mb-1.5 block text-xs font-semibold text-ink/60 dark:text-sand/60">
+          Room amenities (only tick what the hotel has confirmed)
+        </legend>
+        <div className="flex flex-wrap gap-1.5">
+          {ROOM_AMENITY_CODES.map((code) => {
+            const active = (draft.amenities ?? []).includes(code);
+            const Icon = ROOM_AMENITY_ICON[code];
+            return (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  update(
+                    "amenities",
+                    active ? (draft.amenities ?? []).filter((a) => a !== code) : [...(draft.amenities ?? []), code]
+                  )
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  active
+                    ? "border-primary bg-primary text-white"
+                    : "border-ink/15 text-ink/70 hover:border-primary dark:border-white/20 dark:text-sand/70"
+                }`}
+              >
+                <Icon size={11} aria-hidden="true" />
+                {ROOM_AMENITY_LABELS[code]}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Verification status">
+          <select
+            value={draft.verificationStatus ?? "unverified"}
+            onChange={(e) => update("verificationStatus", e.target.value as VerificationStatus)}
+            className={inputClass}
+          >
+            {VERIFICATION_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Data source">
+          <input
+            value={draft.dataSource ?? ""}
+            onChange={(e) => update("dataSource", e.target.value)}
+            className={inputClass}
+            placeholder="Official website URL, hotel email…"
+          />
+        </Field>
+      </div>
+
+      <Field label="Verification notes">
+        <textarea
+          rows={2}
+          value={draft.verificationNotes ?? ""}
+          onChange={(e) => update("verificationNotes", e.target.value)}
+          className={inputClass}
+          placeholder="What still needs confirming with the hotel…"
+        />
+      </Field>
+
       <TagInput
-        label="Amenities"
+        label="Other features (free text)"
         values={draft.features}
         onChange={(v) => update("features", v)}
         placeholder="Free WiFi, Air Conditioning…"

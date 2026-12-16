@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isBrandSupervisorOf } from "@/lib/auth/brand-supervisor";
 import { createClient } from "@/lib/supabase/server";
 import type { ProductOption, ProductOptionChoice } from "@/types";
 import type { ProductListingType } from "@/lib/actions/products";
@@ -56,6 +57,9 @@ async function assertCanManageProductOption(productId: string) {
     const { data: listing } = await supabase.from(table).select("owner_id").eq("id", listingId).single();
     if ((listing as { owner_id: string | null } | null)?.owner_id === user.id) return supabase;
   }
+
+  // Central supervisor of THIS business (database-answered; multi-branch only).
+  if (await isBrandSupervisorOf(supabase, listingType, listingId)) return supabase;
 
   throw new Error("Not authorized.");
 }

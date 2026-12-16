@@ -1,4 +1,5 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
 import type { Locale } from "@/lib/i18n/config";
 
 /**
@@ -32,6 +33,8 @@ export default function ServicesPage({
   params: { locale: Locale };
   searchParams: { q?: string };
 }) {
+  // City Services is shut down publicly (middleware.ts already answers HTTP 404 here).
+  if (!CITY_SERVICES_PUBLIC_ENABLED) notFound();
   const qs = searchParams.q ? `?q=${encodeURIComponent(searchParams.q)}` : "";
   redirect(`/${locale}/city-services${qs}`);
 }

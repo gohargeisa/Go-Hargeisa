@@ -17,6 +17,8 @@ import { getMyTableReservations } from "@/lib/data/reservations";
 import { DashboardTabs } from "@/components/dashboard/dashboard-tabs";
 import { SupportCard } from "@/components/business/support-card";
 import { getMyLoyaltyMemberships } from "@/lib/data/loyalty";
+import { getMyAccessibleBranches } from "@/lib/auth/branch-access";
+import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import { programName as loyaltyProgramName, tierName as loyaltyTierName } from "@/lib/loyalty/helpers";
 import { LoyaltyEntryCard } from "@/components/loyalty/loyalty-entry-card";
 import { getPartnerTheme } from "@/lib/config/partner-themes";
@@ -85,6 +87,8 @@ export default async function DashboardPage({
   const notifyCategories = profile?.notify_categories ?? {};
   const hasPassword = user?.identities?.some((identity) => identity.provider === "email") ?? false;
   const memberSince = user?.created_at ?? new Date().toISOString();
+  // Empty when the user has no branch role or the branches table doesn't exist yet.
+  const branchAccess = await getMyAccessibleBranches().catch(() => []);
 
   return (
     // pt- clears the fixed global <SiteHeader> (h-20 + safe-area-inset-top)
@@ -100,6 +104,20 @@ export default async function DashboardPage({
           {t("subtitle")}
         </p>
       </div>
+
+      {/* Branch management entry — only for people assigned to a branch
+          (or the central supervisor / platform owner). Nothing renders for
+          anyone else, and nothing renders before the branches migration. */}
+      {branchAccess.length > 0 && (
+        <a
+          href={`/${locale}/branches`}
+          className="mt-6 flex items-center justify-between rounded-2xl border border-primary/15 bg-primary/[0.04] px-5 py-4 text-sm font-semibold hover:border-primary/40"
+          data-testid="branch-console-link"
+        >
+          <span>{branchConsoleText(branchAccess.some((a) => a.role === "supervisor" || a.role === "platform_owner") ? "centralEntry" : "title", locale)}</span>
+          <span className="text-primary">{branchConsoleText("openBranch", locale)}</span>
+        </a>
+      )}
 
       {loyaltyMemberships.length > 0 && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

@@ -1,5 +1,5 @@
 import type { HotelDetail } from "@gohargeisa/api";
-import { getHotelBySlug } from "@/lib/data/hotels";
+import { getPublicHotelBySlug } from "@/lib/data/hotels";
 import { corsPreflight, handle, jsonError, jsonOk } from "../../_lib/http";
 import { toHotelDetail } from "../../_lib/dto";
 
@@ -15,7 +15,8 @@ export const GET = handle<RouteCtx>(async (_req, { locale, route }) => {
   const { slug } = route.params;
   if (!slug) return jsonError(400, "Missing slug", "bad_request");
 
-  const hotel = await getHotelBySlug(slug, locale);
+  // Same visibility as the public website: hidden or excluded -> 404.
+  const hotel = await getPublicHotelBySlug(slug, locale);
   if (!hotel) return jsonError(404, "Not found", "not_found");
 
   const body: HotelDetail = toHotelDetail(hotel);

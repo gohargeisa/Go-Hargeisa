@@ -44,7 +44,14 @@ type SocialExtra = {
   social_youtube: string | null; social_telegram: string | null;
 };
 
-type HotelRow = ListingBase & SocialExtra & {
+/** Hotels may be saved as incomplete drafts (migration 20261128000001):
+ * cover_image / lat / lng are nullable on this one table — a check
+ * constraint still requires all three once status = 'published'. */
+type HotelRow = Omit<ListingBase, "cover_image" | "lat" | "lng"> & SocialExtra & {
+  cover_image: string | null; lat: number | null; lng: number | null;
+  policies: string | null; policies_ar: string | null; policies_so: string | null;
+  verification_status: VerificationStatusDb; verification_notes: string | null;
+  data_sources: string[]; last_verified_at: string | null;
   description_ar: string | null; description_so: string | null; phone: string | null;
   website: string | null; price_range: "$" | "$$" | "$$$" | "$$$$"; amenities: string[]; owner_id: string | null;
   logo_url: string | null; check_in_time: string | null; check_out_time: string | null; languages: string[];
@@ -61,14 +68,22 @@ type HotelRow = ListingBase & SocialExtra & {
   is_suspended: boolean;
 };
 
-type RoomTypeDb = "standard" | "deluxe" | "twin" | "family" | "executive_suite";
+type RoomTypeDb =
+  | "standard" | "deluxe" | "twin" | "family" | "executive_suite"
+  | "single" | "double" | "triple" | "junior_suite" | "suite" | "presidential_suite";
+
+type VerificationStatusDb = "unverified" | "needs_verification" | "verified";
 
 type HotelRoomRow = {
   id: string; hotel_id: string; name: string; image: string | null; size_sqm: number | null;
-  max_guests: number; bed_type: string | null; features: string[]; price_per_night: number | null;
+  /** NULL = occupancy not verified yet (migration 20261128000001). */
+  max_guests: number | null; bed_type: string | null; features: string[]; price_per_night: number | null;
   sort_order: number; room_type: RoomTypeDb; is_available: boolean; created_at: string; updated_at: string;
   description: string | null; bathrooms: number; weekend_price: number | null; discount_price: number | null;
   total_rooms: number;
+  inventory_managed?: boolean;
+  currency: string; bed_count: number | null; amenities: string[]; price_updated_at: string | null;
+  data_source: string | null; verification_status: VerificationStatusDb; verification_notes: string | null;
 };
 
 type RoomImageRow = {
@@ -344,6 +359,8 @@ type ProductOrderRow = {
   taxable_subtotal: number; tax_rate: number; tax_amount: number;
   tax_is_inclusive: boolean; tax_policy_label: string | null;
   fulfillment_city: string | null;
+  /** Multi-branch partners only (20261204000001); absent before that migration. */
+  branch_id?: string | null;
 };
 
 type OrderItemRow = {

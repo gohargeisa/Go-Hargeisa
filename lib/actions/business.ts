@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/send";
-import { bookingStatusEmail, reviewReplyEmail } from "@/lib/email/templates";
+import { reviewReplyEmail } from "@/lib/email/templates";
 import { getAccessibleListings, ACTIVE_BUSINESS_COOKIE } from "@/lib/data/business";
 import { hasBusinessGrantPermission } from "@/lib/data/access-control";
 import { listingKey } from "@/lib/utils/listing-key";
 import type { Locale } from "@/lib/i18n/config";
-import type { BusinessListingType, BusinessPermissionKey } from "@/types";
+import type { BookingStatus, BusinessListingType, BusinessPermissionKey } from "@/types";
+import { setBookingStatus } from "@/lib/actions/booking-management";
 
 /** Every server action here receives revalidatePaths[0] as `/${locale}/...`
  * (verified across every caller) — reused as a best-effort signal for which
@@ -98,7 +99,7 @@ export interface BookingInput {
   guestsCount: number;
   checkIn: string;
   checkOut: string;
-  status: "pending" | "confirmed" | "cancelled" | "completed";
+  status: BookingStatus;
   notes?: string;
 }
 
@@ -147,58 +148,17 @@ export async function updateBookingStatus(
   bookingId: string,
   hotelId: string,
   status: BookingInput["status"],
-  revalidatePaths: string[]
+  revalidatePaths: string[],
+  reason?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const supabase = await assertCanManageListing("hotel", hotelId, "bookings_manage");
-
-  const { data: existing } = await supabase
-    .from("bookings")
-    .select("status, guest_email, user_id")
-    .eq("id", bookingId)
-    .single();
-  const booking = existing as { status: BookingInput["status"]; guest_email: string | null; user_id: string | null } | null;
-  const previousStatus = booking?.status;
-
-  const { error } = await supabase
-    .from("bookings")
-    .update({ status, updated_at: new Date().toISOString() } as never)
-    .eq("id", bookingId);
-  if (error) return { ok: false, error: error.message };
-
-  // Audit trail — best-effort, never blocks the actual status change.
-  if (previousStatus && previousStatus !== status) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    await supabase.from("booking_status_history").insert({
-      booking_id: bookingId,
-      old_status: previousStatus,
-      new_status: status,
-      changed_by: user?.id ?? null,
-    } as never);
-
-    // Email notification — best-effort, gated by the recipient's own
-    // notify_activity preference when they're a signed-in user (a guest
-    // booking has no preference to check, same as before accounts existed).
-    if (booking?.guest_email) {
-      let shouldEmail = true;
-      if (booking.user_id) {
-        const { data: recipientProfile } = await supabase
-          .from("profiles")
-          .select("notify_activity")
-          .eq("id", booking.user_id)
-          .single();
-        shouldEmail = (recipientProfile as { notify_activity: boolean } | null)?.notify_activity ?? true;
-      }
-      if (shouldEmail) {
-        const { data: hotel } = await supabase.from("hotels").select("name").eq("id", hotelId).single();
-        const hotelName = (hotel as { name: string } | null)?.name ?? "";
-        const { subject, html } = bookingStatusEmail(localeFromRevalidatePaths(revalidatePaths), hotelName, status);
-        await sendEmail({ to: booking.guest_email, subject, html });
-      }
-    }
-  }
-
+  // Same permission gate as before (owner, the hotel's business owner, or a
+  // team member with bookings_manage), then the shared core: database-enforced
+  // transitions, atomic inventory check, audit history and honestly logged
+  // guest notifications (lib/actions/booking-management.ts).
+  await assertCanManageListing("hotel", hotelId, "bookings_manage");
+  if (status === "pending") return { ok: false, error: "A booking cannot be moved back to pending." };
+  const result = await setBookingStatus({ bookingId, status, reason, locale: localeFromRevalidatePaths(revalidatePaths) });
+  if (!result.ok) return { ok: false, error: result.error };
   for (const path of revalidatePaths) revalidatePath(path);
   return { ok: true };
 }
@@ -231,7 +191,10 @@ export async function replyToReview(
   // Email notification — best-effort, only on the first reply (not every
   // subsequent edit), gated by the reviewer's notify_activity preference.
   if (isFirstReply && reviewerId) {
-    const { data: reviewerProfile } = await supabase
+    // The reviewer's private preference: read server-side with the admin
+    // client, only after assertCanManageListing + the successful reply above
+    // (security review H4 — profiles are not readable across users via RLS).
+    const { data: reviewerProfile } = await createAdminClient()
       .from("profiles")
       .select("notify_activity")
       .eq("id", reviewerId)

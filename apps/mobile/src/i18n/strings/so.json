@@ -156,7 +156,11 @@
     "errorRequired": "Magaca oo dhan, lambarka taleefanka, taariikhda, iyo waqtiga waa loo baahan yahay.",
     "errorPastDate": "Taariikhda ballanku ma noqon karto mid hore.",
     "errorGuestsRequired": "Ugu yaraan 1 marti ayaa loo baahan yahay.",
-    "errorGeneric": "Wax baa qaldamay. Fadlan mar kale isku day."
+    "errorGeneric": "Wax baa qaldamay. Fadlan mar kale isku day.",
+    "errorRateLimited": "Codsiyo badan ayaa la diray waqti gaaban. Fadlan sug wax yar, kadibna isku day mar kale.",
+    "errorPhoneInvalid": "Fadlan geli lambar taleefan oo sax ah.",
+    "errorPastTime": "Waqtigaas wuu dhaafay. Fadlan dooro waqti dambe.",
+    "errorInvalidRequest": "Codsigan lama aqbali karo. Fadlan hubi xogta, kadibna isku day mar kale."
   },
   "hotels": {
     "title": "Hudheellada",

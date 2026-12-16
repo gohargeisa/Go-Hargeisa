@@ -16,3 +16,4 @@ export * from "./opening-hours";
 export * from "./pricing";
 export * from "./product-i18n";
 export * from "./post-login";
+export * from "./booking-errors";

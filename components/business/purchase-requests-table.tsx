@@ -1,4 +1,5 @@
 "use client";
+import { formatDate as formatLocaleDate } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -34,7 +35,7 @@ const FULFILLMENT_STATUSES: PurchaseRequestStatus[] = ["ordered", "shipped", "in
 function formatDate(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
+  return formatLocaleDate(date, locale, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function QuoteForm({ request, listingId, revalidatePath, onDone }: { request: PurchaseRequest; listingId: string; revalidatePath: string; onDone: () => void }) {

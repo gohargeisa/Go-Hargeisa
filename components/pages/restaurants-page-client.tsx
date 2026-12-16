@@ -16,6 +16,7 @@ interface Restaurant {
   slug: string;
   name: string;
   cuisine: string[];
+  address?: string;
   coverImage: string;
   rating: number;
   reviewCount: number;
@@ -122,7 +123,7 @@ export function RestaurantsPageClient({
                       href={`/${locale}/restaurants/${r.slug}`}
                       image={r.coverImage}
                       title={r.name}
-                      subtitle={r.cuisine.join(" • ")}
+                      subtitle={r.cuisine.length > 0 ? r.cuisine.join(" • ") : r.address ?? ""}
                       rating={r.rating}
                       reviewCount={r.reviewCount}
                       listingType="restaurant"
@@ -152,7 +153,7 @@ export function RestaurantsPageClient({
                       href={`/${locale}/restaurants/${r.slug}`}
                       image={r.coverImage}
                       title={r.name}
-                      subtitle={r.cuisine.join(" • ")}
+                      subtitle={r.cuisine.length > 0 ? r.cuisine.join(" • ") : r.address ?? ""}
                       rating={r.rating}
                       reviewCount={r.reviewCount}
                       listingType="restaurant"

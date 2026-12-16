@@ -17,8 +17,16 @@ export async function generateMetadata({
 }: {
   params: { locale: string };
 }): Promise<Metadata> {
+  // English keeps its SEO title; /ar and /so reuse the page's own translated
+  // label + heading so the browser tab is not left in English.
+  let title = "Restaurants in Hargeisa — Where to Eat";
+  if (locale !== "en") {
+    const tHero = await getTranslations({ locale: locale as Locale, namespace: "hero" });
+    const tHome = await getTranslations({ locale: locale as Locale, namespace: "home" });
+    title = `${tHero("restaurantCardTitle")} — ${tHome("restaurantsTitle")}`;
+  }
   return {
-    title: "Restaurants in Hargeisa — Where to Eat",
+    title,
     description:
       "Discover the best restaurants in Hargeisa: Somali cuisine, Arabic food and international dining.",
     alternates: localeAlternates(locale as Locale, "/restaurants"),

@@ -21,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import {
   ReservationError,
   useSubmitTableReservation,
+  type ReservationErrorCode,
   type TableReservationListingType,
 } from "@/lib/reservations";
 import { useTheme } from "@/providers/theme-provider";
@@ -28,6 +29,15 @@ import { spacing } from "@/theme";
 import { AppText, Button, Card, Input, Screen } from "@/ui";
 
 const MAX_GUESTS = 50;
+
+/** Translation key + English fallback for each database protection code. */
+const RESERVATION_ERROR_KEYS: Record<ReservationErrorCode, [string, string]> = {
+  rate_limited: ["reservations.errorRateLimited", "Too many requests were sent in a short time. Please wait a little and try again."],
+  phone_invalid: ["reservations.errorPhoneInvalid", "Please enter a valid phone number."],
+  date_past: ["reservations.errorPastDate", "Reservation date can't be in the past."],
+  time_past: ["reservations.errorPastTime", "That time has already passed. Please choose a later time."],
+  invalid_input: ["reservations.errorInvalidRequest", "This request could not be accepted. Please check the details and try again."],
+};
 
 function todayDate(): Date {
   const d = new Date();
@@ -144,7 +154,9 @@ export default function TableReservationScreen() {
         onError: (err) => {
           const message =
             err instanceof ReservationError
-              ? err.message
+              ? err.code
+                ? t(RESERVATION_ERROR_KEYS[err.code][0], RESERVATION_ERROR_KEYS[err.code][1])
+                : err.message
               : t("reservations.errorGeneric", "Something went wrong. Please try again.");
           setError(message);
         },

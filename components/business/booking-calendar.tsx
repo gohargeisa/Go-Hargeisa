@@ -11,6 +11,7 @@ import type { BlockedDate } from "@/lib/data/business";
 const STATUS_DOT: Record<Booking["status"], string> = {
   pending: "bg-amber-400",
   confirmed: "bg-accent",
+  rejected: "bg-rose-400",
   cancelled: "bg-red-400",
   completed: "bg-secondary-400",
 };

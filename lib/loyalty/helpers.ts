@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n/config";
+import { formatCurrency } from "@/lib/i18n/format-currency";
 import type {
   LoyaltyProgram,
   LoyaltyTier,
@@ -114,7 +115,7 @@ export function rewardValueLabel(
   }
   if (reward.rewardType === "discount_amount" && reward.discountValue != null) {
     try {
-      return new Intl.NumberFormat(locale, { style: "currency", currency }).format(reward.discountValue);
+      return formatCurrency(reward.discountValue, locale, currency);
     } catch {
       return `${currency} ${reward.discountValue}`;
     }

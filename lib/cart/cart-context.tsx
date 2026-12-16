@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { OrderableListingType, ProductAddon, ProductCategory, SelectedProductOption } from "@/types";
 import { cartItemKey, cartItemCount, cartSubtotal, type CartItem, type CartState } from "./types";
+import type { CartBranch } from "@/lib/branches/types";
 
 const STORAGE_KEY = "gohargeisa_cart_v1";
 
@@ -52,7 +53,7 @@ export interface AddToCartBusiness {
    * city/branch step at all — the exact same behavior every partner has
    * today. Not hardcoded to Flormar: any future multi-branch partner
    * supplies its own list here. */
-  branches?: { value: string; label: string }[];
+  branches?: CartBranch[];
 }
 
 export interface AddToCartProduct {
@@ -100,6 +101,17 @@ interface CartContextValue {
   removeItem: (key: string) => void;
   setQuantity: (key: string, quantity: number) => void;
   clearCart: () => void;
+  /** Records the shopper's explicit branch choice. Returns "needs-confirm"
+   * (changing nothing) when the cart already has items for a DIFFERENT
+   * chosen branch — carts are branch-specific and are never combined; the
+   * caller asks the shopper, then calls switchBranchClearingCart(). */
+  chooseBranch: (value: string) => "selected" | "needs-confirm";
+  /** Confirmed switch: empties the cart and binds it to the new branch. */
+  switchBranchClearingCart: (value: string) => void;
+  /** Refreshes the stored business details (branch list/status, delivery)
+   * of the business this cart belongs to — called by the storefront on load
+   * so a cart saved earlier never checks out against stale branch data. */
+  refreshBusiness: (business: AddToCartBusiness) => void;
   /** Returns the current checkout attempt's idempotency key, generating and
    * persisting one (into cart state, and so into localStorage) the first
    * time it's called for a given cart. Calling it again before the cart is
@@ -169,6 +181,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           deliveryEnabled: business.deliveryEnabled,
           addons: business.addons,
           branches: business.branches,
+          selectedBranch: prev.selectedBranch ?? null,
           items,
           // Preserved, not reset — adding another line to a cart already
           // mid-checkout must not silently issue a new idempotency key out
@@ -221,6 +234,28 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = useCallback(() => setCart(EMPTY_CART), []);
 
+  const chooseBranch = useCallback(
+    (value: string): "selected" | "needs-confirm" => {
+      if (cart.items.length > 0 && cart.selectedBranch && cart.selectedBranch !== value) return "needs-confirm";
+      setCart((prev) => ({ ...prev, selectedBranch: value }));
+      return "selected";
+    },
+    [cart.items.length, cart.selectedBranch]
+  );
+
+  const switchBranchClearingCart = useCallback((value: string) => {
+    setCart((prev) => ({ ...prev, items: [], orderAttemptId: null, selectedBranch: value }));
+  }, []);
+
+  const refreshBusiness = useCallback((business: AddToCartBusiness) => {
+    setCart((prev) => {
+      if (prev.listingType !== business.listingType || prev.listingId !== business.listingId) return prev;
+      const same =
+        prev.deliveryEnabled === business.deliveryEnabled && JSON.stringify(prev.branches ?? []) === JSON.stringify(business.branches ?? []);
+      return same ? prev : { ...prev, deliveryEnabled: business.deliveryEnabled, branches: business.branches };
+    });
+  }, []);
+
   const getOrderAttemptId = useCallback((): string => {
     if (cart.orderAttemptId) return cart.orderAttemptId;
     const id = crypto.randomUUID();
@@ -258,6 +293,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       setQuantity,
       clearCart,
+      chooseBranch,
+      switchBranchClearingCart,
+      refreshBusiness,
       getOrderAttemptId,
     }),
     [
@@ -275,6 +313,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       setQuantity,
       clearCart,
+      chooseBranch,
+      switchBranchClearingCart,
+      refreshBusiness,
       getOrderAttemptId,
     ]
   );

@@ -1,4 +1,6 @@
 "use client";
+import { formatNumber } from "@/lib/i18n/format-number";
+import { dateFormatter } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
@@ -33,7 +35,7 @@ export function ActivityFeed({
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [pending, startTransition] = useTransition();
 
-  const dateFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+  const dateFmt = dateFormatter(locale, { day: "numeric", month: "short", year: "numeric" });
 
   function loadMore() {
     startTransition(async () => {
@@ -70,7 +72,8 @@ export function ActivityFeed({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{tx.description || t(TYPE_KEY[tx.type])}</p>
                 <p className="text-xs text-ink/45 dark:text-sand/45">
-                  {t(TYPE_KEY[tx.type])} · {dateFmt.format(new Date(tx.createdAt))}
+                  {t(TYPE_KEY[tx.type])}
+                  {tx.branch ? ` · ${(locale === "ar" && tx.branch.nameAr) || (locale === "so" && tx.branch.nameSo) || tx.branch.name}` : ""} · {dateFmt.format(new Date(tx.createdAt))}
                 </p>
               </div>
               <span
@@ -79,7 +82,7 @@ export function ActivityFeed({
                 }`}
               >
                 {positive ? "+" : ""}
-                {tx.points.toLocaleString(locale)}
+                {formatNumber(tx.points, locale)}
               </span>
             </li>
           );

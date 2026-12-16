@@ -115,12 +115,18 @@ export default async function MyBusinessPage({ params: { locale } }: { params: {
             name: r.name,
             image: r.image ?? "",
             sizeSqm: r.size_sqm ?? undefined,
-            maxGuests: r.max_guests,
+            maxGuests: r.max_guests ?? 0,
             bedType: r.bed_type ?? "",
             features: r.features ?? [],
             pricePerNight: r.price_per_night != null ? Number(r.price_per_night) : undefined,
             roomType: r.room_type ?? "standard",
             isAvailable: r.is_available ?? true,
+            bedCount: r.bed_count ?? undefined,
+            currency: r.currency ?? "USD",
+            amenities: r.amenities ?? [],
+            dataSource: r.data_source ?? "",
+            verificationStatus: r.verification_status ?? "unverified",
+            verificationNotes: r.verification_notes ?? "",
           }))}
           revalidatePaths={[currentPath, `/${locale}/hotels/${listing.slug}`]}
         />

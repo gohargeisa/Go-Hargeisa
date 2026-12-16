@@ -7,7 +7,8 @@ import { BookOpen } from "lucide-react";
 import { ProductDetailModal } from "@/components/shared/product-detail-modal";
 import { Lightbox, type LightboxSlide } from "@/components/shared/lightbox";
 import type { AddToCartBusiness } from "@/lib/cart/cart-context";
-import { productLocalizedName, productLocalizedDescription } from "@/lib/utils/product-i18n";
+import { RestaurantMenuItem } from "@/components/shared/restaurant-menu-item";
+import { withoutDishImages } from "@/lib/utils/restaurant-menu";
 import type { Product } from "@/types";
 
 /**
@@ -15,9 +16,9 @@ import type { Product } from "@/types";
  * restaurant renders this). Deliberately NOT an image grid: 46 of the 59
  * products carry stock/placeholder images that this project has no rights
  * to present as the restaurant's own, so the menu is typographic — the way
- * a printed restaurant menu reads — and real photography is shown only in
- * the separate "Signature Selection" strip (the ~13 dishes with genuine
- * Village-bucket uploads).
+ * a printed restaurant menu reads. Restaurant menus never show individual
+ * dish photos (see lib/utils/restaurant-menu.ts), so rows, signature picks
+ * and the dish dialog are all text-only.
  *
  * Ordering, options (pizza size, pasta protein, ...) and per-dish add-ons
  * all run through the SAME shared `ProductDetailModal` + universal cart
@@ -48,23 +49,6 @@ function anchorId(category: string) {
   return "vmenu-" + category.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
-function fmtPrice(n: number) {
-  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
-}
-
-function formatChoiceList(items: string[], orWord: string) {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} ${orWord} ${items[items.length - 1]}`;
-}
-
-function shortSize(label: string) {
-  const l = label.toLowerCase();
-  if (l.startsWith("small")) return "S";
-  if (l.startsWith("medium")) return "M";
-  if (l.startsWith("large")) return "L";
-  return label;
-}
-
 export function VillageMenu({
   products,
   business,
@@ -79,7 +63,6 @@ export function VillageMenu({
   originalMenuImages: { src: string; page: number }[];
 }) {
   const t = useTranslations("theVillage");
-  const tp = useTranslations("products");
   const reduceMotion = useReducedMotion();
 
   const [selected, setSelected] = useState<Product | null>(null);
@@ -89,7 +72,7 @@ export function VillageMenu({
 
   const grouped = useMemo(() => {
     const map = new Map<string, Product[]>();
-    for (const p of products) {
+    for (const p of products.map(withoutDishImages)) {
       if (p.isHidden) continue;
       const cat = p.category ?? "Menu";
       if (!map.has(cat)) map.set(cat, []);
@@ -190,75 +173,12 @@ export function VillageMenu({
             </h3>
             <div className="mt-1 h-px w-full bg-ink/10 dark:bg-white/10" />
 
-            <ul className="mt-2 divide-y divide-ink/[0.07] dark:divide-white/[0.07]">
-              {items.map((product) => {
-                const name = productLocalizedName(product, locale);
-                const description = productLocalizedDescription(product, locale);
-                const sizeOpt = product.options?.find((o) => o.key === "size");
-                const choiceOpt = product.options?.find((o) => o.key === "protein" || o.key === "preparation");
-                const addons = product.addons ?? [];
-
-                const sizeParts =
-                  sizeOpt && product.price != null
-                    ? sizeOpt.choices.map(
-                        (c) => `${shortSize(c.label)} ${fmtPrice(product.price! + (c.priceDelta ?? 0))}`
-                      )
-                    : null;
-                const priceCluster = sizeParts
-                  ? sizeParts.join("  ·  ")
-                  : product.price != null
-                    ? fmtPrice(product.price)
-                    : tp("priceOnRequest");
-
-                return (
-                  <li key={product.id} className="py-4">
-                    <button
-                      type="button"
-                      onClick={() => setSelected(product)}
-                      className="group flex w-full items-start justify-between gap-4 text-start"
-                    >
-                      <span className="min-w-0">
-                        <span className="font-medium text-ink transition-colors group-hover:text-primary-700 dark:text-sand dark:group-hover:text-primary-300">
-                          {name}
-                        </span>
-                        {description && (
-                          <span dir="auto" className="mt-1 block text-[13px] leading-relaxed text-ink/55 dark:text-sand/55">
-                            {description}
-                          </span>
-                        )}
-                        {choiceOpt && (
-                          <span dir="auto" className="mt-1 block text-xs italic text-ink/45 dark:text-sand/45">
-                            {t("menuChoiceOf", {
-                              choices: formatChoiceList(
-                                choiceOpt.choices.map((c) => c.label.toLowerCase()),
-                                t("menuOr")
-                              ),
-                            })}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap pt-0.5 text-sm font-semibold tabular-nums text-ink/80 dark:text-sand/80">
-                        {priceCluster}
-                      </span>
-                    </button>
-
-                    {addons.length > 0 && (
-                      <p dir="auto" className="mt-2 ps-0 text-xs leading-relaxed text-ink/45 dark:text-sand/45">
-                        <span className="font-semibold uppercase tracking-wide text-ink/40 dark:text-sand/40">
-                          {t("menuAddonsLabel")}:{" "}
-                        </span>
-                        {addons.map((a, i) => (
-                          <span key={a.id}>
-                            {i > 0 && "  ·  "}
-                            {a.name} — {fmtPrice(a.price)}
-                          </span>
-                        ))}
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            {/* Text-only dish cards (no dish photos) — same row component as every restaurant menu. */}
+            <div className="mt-4 grid gap-3 sm:gap-4 md:grid-cols-2">
+              {items.map((product) => (
+                <RestaurantMenuItem key={product.id} product={product} locale={locale} onOpen={setSelected} />
+              ))}
+            </div>
           </section>
         ))}
       </div>
@@ -286,7 +206,7 @@ export function VillageMenu({
           storeName={storeName}
           business={business}
           locale={locale}
-          layout={selected.image ? "spacious" : "compact"}
+          layout="compact"
           onClose={() => setSelected(null)}
         />
       )}

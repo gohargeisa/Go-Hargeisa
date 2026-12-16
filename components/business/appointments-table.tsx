@@ -1,4 +1,5 @@
 "use client";
+import { formatTime } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -41,7 +42,7 @@ function formatCreatedAt(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const datePart = `${MONTH_ABBR[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
-  const timePart = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const timePart = formatTime(date, locale, { hour: "numeric", minute: "2-digit" });
   return `${datePart} · ${timePart}`;
 }
 

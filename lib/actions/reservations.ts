@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanManageListing } from "@/lib/actions/business";
+import { isLocale, type Locale } from "@/lib/i18n/config";
+import { orderGuardMessage, orderGuardText } from "@/lib/i18n/order-guard-messages";
+import { hargeisaReservationPastReason } from "@/lib/utils/hargeisa-date";
 
 export interface TableReservationInput {
   /** "service" is a Real Estate property-viewing request — table_reservations
@@ -19,18 +22,17 @@ export interface TableReservationInput {
   guestsCount: number;
   notes?: string;
   locale?: string;
+  /** One key per reservation form session (see TableReservationForm): a retried or double
+   * submission of the same request returns the same reference instead of a second row. */
+  idempotencyKey?: string;
 }
 
 export type TableReservationResult =
   | { ok: true; reservationReference: string }
   | { ok: false; error: string };
 
-function isPastDate(iso: string): boolean {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const date = new Date(`${iso}T00:00:00`);
-  return date < today;
-}
+/** PostgREST "function not found" — the held migration that adds p_idempotency_key isn't live. */
+const RPC_SIGNATURE_NOT_FOUND = "PGRST202";
 
 /**
  * Public, anonymous-writable reservation REQUEST — never real-time table
@@ -61,8 +63,15 @@ export async function submitTableReservation(input: TableReservationInput): Prom
   if (!input.reservationDate || !input.reservationTime) {
     return { ok: false, error: t("errorRequired") };
   }
-  if (isPastDate(input.reservationDate)) {
+  // "Past" is judged by Hargeisa's clock (not the server's UTC or the visitor's device), the same
+  // rule the database enforces once held migration 20261130000003 is applied.
+  const locale: Locale = input.locale && isLocale(input.locale) ? input.locale : "en";
+  const pastReason = hargeisaReservationPastReason(input.reservationDate, input.reservationTime);
+  if (pastReason === "date") {
     return { ok: false, error: t("errorPastDate") };
+  }
+  if (pastReason === "time") {
+    return { ok: false, error: orderGuardText("time_past", locale) };
   }
   if (input.guestsCount < 1 || input.guestsCount > 50) {
     return { ok: false, error: t("errorGuestsRequired") };
@@ -70,7 +79,7 @@ export async function submitTableReservation(input: TableReservationInput): Prom
 
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("submit_table_reservation", {
+    const args = {
       p_listing_type: input.listingType,
       p_listing_id: input.listingId,
       p_customer_name: input.customerName.trim(),
@@ -79,9 +88,19 @@ export async function submitTableReservation(input: TableReservationInput): Prom
       p_reservation_time: input.reservationTime,
       p_guests_count: input.guestsCount,
       p_notes: input.notes?.trim() || null,
-    });
+    };
+    const key = input.idempotencyKey?.trim();
+    let { data, error } = await supabase.rpc(
+      "submit_table_reservation",
+      key ? { ...args, p_idempotency_key: key } : args
+    );
+    // Until the held migration is applied the RPC has no p_idempotency_key parameter. Retry once
+    // with the original arguments so this code works in either deployment order.
+    if (error && key && error.code === RPC_SIGNATURE_NOT_FOUND) {
+      ({ data, error } = await supabase.rpc("submit_table_reservation", args));
+    }
 
-    if (error) return { ok: false, error: error.message };
+    if (error) return { ok: false, error: orderGuardMessage(error.message, locale) ?? error.message };
     return { ok: true, reservationReference: data ?? "" };
   } catch {
     return { ok: false, error: t("errorGeneric") };

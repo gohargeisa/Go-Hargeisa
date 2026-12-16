@@ -156,6 +156,42 @@ export interface SlotStatusDTO {
   available: boolean;
 }
 
+/**
+ * POST /api/v1/hotels/{slug}/booking-requests — body. Requires
+ * `Authorization: Bearer <access token>`. The hotel comes ONLY from the URL
+ * slug (re-checked server-side with the website's public visibility rule); no
+ * hotel id is accepted in the body.
+ */
+export interface SubmitHotelBookingInput {
+  roomId?: string;
+  guestName: string;
+  guestPhone: string;
+  guestEmail?: string;
+  guestCountry?: string;
+  adults: number;
+  children: number;
+  roomsCount: number;
+  /** "YYYY-MM-DD" (the guest's chosen calendar day). */
+  checkIn: string;
+  /** "YYYY-MM-DD". */
+  checkOut: string;
+  notes?: string;
+  /** Optional UUID, one per booking form: a retry returns the same booking. */
+  requestKey?: string;
+}
+
+/** 200 response. A request always starts PENDING. */
+export interface SubmitHotelBookingResult {
+  ok: true;
+  bookingReference: string;
+  /** true when this was a retry of an existing request (same booking returned). */
+  duplicate: boolean;
+  priceStatus: "hotel_confirmed" | "published_online" | "pending_verification" | "contact_for_pricing";
+  /** Present ONLY when the room's rate is hotel-confirmed. */
+  quotedTotal: number | null;
+  availabilityBasis: "request_only" | "inventory_checked";
+}
+
 export interface SubmitAppointmentInput {
   doctorId: string;
   patientName: string;
@@ -372,7 +408,19 @@ export interface ProductDTO {
   addons: ProductAddonDTO[];
 }
 
-export type RoomType = "standard" | "deluxe" | "twin" | "family" | "executive_suite";
+// Widened additively (migration 20261128000001) — existing values unchanged.
+export type RoomType =
+  | "standard"
+  | "deluxe"
+  | "twin"
+  | "family"
+  | "executive_suite"
+  | "single"
+  | "double"
+  | "triple"
+  | "junior_suite"
+  | "suite"
+  | "presidential_suite";
 
 export interface HotelRoomDTO {
   id: string;

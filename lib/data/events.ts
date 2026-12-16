@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapEvent, mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { events as mockEvents } from "@/lib/mock-data";
 import type { EventItem } from "@/types";
 
@@ -33,13 +34,14 @@ async function _getEventBySlug(slug: string): Promise<EventItem | null> {
 
   const { data: reviewRows } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("listing_type", "event")
     .eq("listing_id", event.id)
     .eq("status", "published")
     .order("created_at", { ascending: false });
 
-  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, r.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
+  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, names.get(r.user_id) ?? "Guest"));
   return mapEvent(event, reviews);
 }
 

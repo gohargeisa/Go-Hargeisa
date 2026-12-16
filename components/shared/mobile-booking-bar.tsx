@@ -39,6 +39,7 @@ export function MobileBookingBar({
   name,
   phone,
   whatsappFallback,
+  whatsappOverride,
   locale,
   initiallyFavorited = false,
 }: {
@@ -48,6 +49,8 @@ export function MobileBookingBar({
   phone?: string;
   /** site_settings.whatsapp_number — used only when the listing has no phone of its own. */
   whatsappFallback?: string;
+  /** Admin presentation mode only — see HotelActionBar. Undefined keeps the original behaviour. */
+  whatsappOverride?: string | null;
   locale: Locale;
   initiallyFavorited?: boolean;
 }) {
@@ -57,7 +60,7 @@ export function MobileBookingBar({
   // hides itself — the two share the exact same fixed position.
   useRegisterMobileActionBar();
 
-  const whatsappNumber = phone || whatsappFallback;
+  const whatsappNumber = whatsappOverride !== undefined ? whatsappOverride : phone || whatsappFallback;
   const whatsappHref = whatsappNumber ? toWhatsAppHref(whatsappNumber, t("whatsappGenericInquiry", { name })) : undefined;
 
   async function onShare() {

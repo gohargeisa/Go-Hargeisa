@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapHotel, mapRestaurant, mapCafe, mapService, mapAttraction } from "./mappers";
 import { getServiceCategories } from "@/lib/data/categories";
+import { isHotelSlugExcluded } from "@/lib/config/features";
 import type { Hotel, Restaurant, Cafe, Service, Attraction, PolymorphicListingType } from "@/types";
 
 type ListingType = PolymorphicListingType;
@@ -73,7 +74,8 @@ export async function getFavoritesForUser(userId: string): Promise<FavoriteEntry
   const serviceCategoryMap = new Map((await getServiceCategories()).map((c) => [c.id, c]));
 
   return [
-    ...(hotelRows.data ?? []).map((row) => ({ kind: "hotel" as const, item: mapHotel(row) })),
+    // Permanently excluded hotels never appear, even in an old favorite.
+    ...(hotelRows.data ?? []).filter((row: { slug: string }) => !isHotelSlugExcluded(row.slug)).map((row) => ({ kind: "hotel" as const, item: mapHotel(row) })),
     ...(restaurantRows.data ?? []).map((row) => ({ kind: "restaurant" as const, item: mapRestaurant(row) })),
     ...(cafeRows.data ?? []).map((row) => ({ kind: "cafe" as const, item: mapCafe(row) })),
     ...(serviceRows.data ?? []).map((row) => ({

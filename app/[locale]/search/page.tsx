@@ -7,6 +7,8 @@ import { SearchWithin } from "@/components/shared/search-within";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Reveal } from "@/components/home/reveal";
 import { SearchX } from "lucide-react";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 
 export async function generateMetadata({
   searchParams,
@@ -34,7 +36,7 @@ export default async function SearchPage({
           { key: "restaurant", label: t("groupRestaurants"), items: results.restaurants },
           { key: "cafe", label: t("groupCafes"), items: results.cafes },
           { key: "attraction", label: t("groupAttractions"), items: results.attractions },
-          { key: "city_service", label: t("groupCityServices"), items: results.cityServices },
+          { key: "city_service", label: CITY_SERVICES_PUBLIC_ENABLED ? t("groupCityServices") : homeNavText("partners", locale), items: results.cityServices },
         ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[])
       : []
   ).filter((g) => g.items.length > 0);

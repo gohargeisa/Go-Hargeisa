@@ -25,14 +25,19 @@ function pillClass(active: boolean): string {
  * schema change.
  */
 export function RestaurantMenuSection({
-  items,
+  items: itemsProp,
   allCategoriesLabel,
   featuredLabel,
+  showImages = true,
 }: {
   items: RestaurantMenuItem[];
   allCategoriesLabel: string;
   featuredLabel: string;
+  /** false = text-only (restaurant menus never show dish photos — lib/utils/restaurant-menu.ts).
+   * Default true keeps every other caller (cafés) unchanged. */
+  showImages?: boolean;
 }) {
+  const items = useMemo(() => (showImages ? itemsProp : itemsProp.map((item) => ({ ...item, image: undefined }))), [itemsProp, showImages]);
   const hasCategories = items.some((item) => item.category);
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);

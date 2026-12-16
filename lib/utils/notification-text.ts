@@ -3,7 +3,7 @@ import type { Notification } from "@/types";
 
 type Translator = (key: string, values?: Record<string, string | number>) => string;
 
-const BOOKING_STATUSES = new Set(["pending", "confirmed", "cancelled", "completed"]);
+const BOOKING_STATUSES = new Set(["pending", "confirmed", "rejected", "cancelled", "completed"]);
 const PURCHASE_REQUEST_STATUSES = new Set(["ordered", "shipped", "in_transit", "ready_for_delivery", "completed", "cancelled", "rejected"]);
 const EVENT_REQUEST_STATUSES = new Set(["planning", "completed", "cancelled"]);
 
@@ -47,6 +47,12 @@ export function getNotificationText(
       return { title: t("orderNewTitle"), body: t("orderNewBody", { guest: str(d.customerName), listing: str(d.listingName) }), href };
     case "appointment_new":
       return { title: t("appointmentNewTitle"), body: t("appointmentNewBody", { guest: str(d.patientName), listing: str(d.listingName) }), href };
+    case "booking_cancelled_by_guest":
+      return {
+        title: t("bookingCancelledByGuestTitle"),
+        body: t("bookingCancelledByGuestBody", { reference: str(d.bookingReference), listing: str(d.listingName), checkIn: str(d.checkIn) }),
+        href,
+      };
     case "booking_status": {
       const status = typeof d.status === "string" && BOOKING_STATUSES.has(d.status) ? d.status : "pending";
       return { title: t("bookingStatusTitle"), body: t(`bookingStatusBody_${status}`, { listing: str(d.listingName) }), href };

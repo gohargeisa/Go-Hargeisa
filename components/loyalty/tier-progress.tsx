@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/i18n/format-number";
 import { useTranslations } from "next-intl";
 import { ChevronRight } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
@@ -57,7 +58,7 @@ export function TierProgress({
           </div>
           <p className="mt-2 text-xs font-medium text-ink/55 dark:text-sand/55">
             {t("pointsToTier", {
-              points: pointsToNext.toLocaleString(locale),
+              points: formatNumber(pointsToNext, locale),
               tier: tierName(nextTier, locale),
             })}
           </p>

@@ -9,7 +9,8 @@ import { searchProductListingMatches } from "./products";
 import { getCategories } from "./categories";
 import { mapCafe, mapRestaurant } from "./mappers";
 import { categoryDisplayName } from "@/lib/utils/category-href";
-import { filterHotelsForPresentation, RESTAURANTS_PUBLIC_ENABLED, CAFES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { filterHotelsForPresentation, RESTAURANTS_PUBLIC_ENABLED, CAFES_PUBLIC_ENABLED, CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { isApprovedPartner } from "@/lib/config/approved-partners";
 import type { Category } from "@/types";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -131,7 +132,10 @@ function toResults(
       href: `/attractions/${a.slug}`, rating: a.rating, reviewCount: a.reviewCount,
     }));
 
+  // City Services is hidden from the public site (lib/config/features.ts): only approved partners
+  // (Flormar Hargeisa) can still be found, never the rest of the directory.
   const cityServices = cityServicesRaw
+    .filter((cs) => CITY_SERVICES_PUBLIC_ENABLED || isApprovedPartner("city_services", cs.slug))
     .slice(0, limitPerType)
     .map((cs) => {
       const category = categoriesById.get(cs.categoryId);

@@ -8,12 +8,15 @@ import { submitCartOrder } from "@/lib/actions/product-orders";
 import { getCartTaxPreview, type CartTaxPreview } from "@/lib/actions/tax";
 import { lineTotal, taxableLineAmount, localizedItemName } from "@/lib/cart/types";
 import { FLOWER_SPECIALTY_CATEGORIES } from "@/lib/config/product-categories";
+import { hargeisaTodayIso } from "@/lib/utils/hargeisa-date";
+import { branchCity, branchName, isBranchOrderable, unavailableCartItemKeys, type CartBranch } from "@/lib/branches/types";
 
 const inputClass =
   "w-full rounded-xl border border-ink/12 bg-transparent px-3.5 py-2.5 text-sm outline-none focus:border-primary dark:border-white/15";
 
+/** Earliest selectable preferred date: today in Hargeisa (not UTC, not the visitor's device). */
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return hargeisaTodayIso();
 }
 
 /**
@@ -39,13 +42,36 @@ export function CheckoutForm({ locale }: { locale: string }) {
   const [occasion, setOccasion] = useState("");
   const [messageNote, setMessageNote] = useState("");
   const [notes, setNotes] = useState("");
-  const [fulfillmentCity, setFulfillmentCity] = useState<string | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<CartBranch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [taxPreview, setTaxPreview] = useState<CartTaxPreview | null>(null);
 
-  const deliveryEnabled = cart.cart.deliveryEnabled;
+  // Store (branch) step — only for a multi-branch business. The choice lives
+  // in the cart (carts are branch-specific), is never pre-selected, and only
+  // counts while that branch can actually take orders.
   const branches = cart.cart.branches ?? [];
+  const selectedBranch = branches.find((b) => b.value === cart.cart.selectedBranch && isBranchOrderable(b)) ?? null;
+  const fulfillmentCity = selectedBranch?.value ?? null;
+  const unavailableKeys = selectedBranch ? unavailableCartItemKeys(selectedBranch, cart.cart.items) : [];
+  const chosenBranchLabel = (b: CartBranch) => branchName(b, locale);
+  // Pickup/delivery offered by the chosen store: only what it has configured
+  // (a branch without explicit flags — the pre-migration static list — keeps
+  // the business-wide behaviour). Delivery also still needs the business's
+  // own delivery switch, exactly as before.
+  const storeAllowsPickup = !selectedBranch || selectedBranch.pickupEnabled !== false;
+  const deliveryEnabled = cart.cart.deliveryEnabled && (!selectedBranch || selectedBranch.deliveryEnabled !== false);
+  const pickupEnabled = storeAllowsPickup;
+  const effectiveFulfillment: "delivery" | "pickup" =
+    deliveryEnabled && (fulfillmentType === "delivery" || !pickupEnabled) ? "delivery" : "pickup";
+  const showFulfillmentStep = branches.length === 0 || !!selectedBranch;
+
+  function onChooseBranch(branch: CartBranch) {
+    if (!isBranchOrderable(branch)) return;
+    setError(null);
+    if (cart.chooseBranch(branch.value) === "needs-confirm") setPendingSwitch(branch);
+    else setPendingSwitch(null);
+  }
   const baseSubtotal = cart.cart.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const extrasTotal = cart.subtotal - baseSubtotal;
 
@@ -92,12 +118,16 @@ export function CheckoutForm({ locale }: { locale: string }) {
       setError(t("errorRequired"));
       return;
     }
-    if (deliveryEnabled && fulfillmentType === "delivery" && !deliveryAddress.trim()) {
-      setError(t("errorDeliveryAddressRequired"));
+    if (branches.length > 0 && !fulfillmentCity) {
+      setError(t("errorStoreRequired"));
       return;
     }
-    if (branches.length > 0 && !fulfillmentCity) {
-      setError(t("errorCityRequired"));
+    if (unavailableKeys.length > 0) {
+      setError(t("errorStoreItemsUnavailable"));
+      return;
+    }
+    if (effectiveFulfillment === "delivery" && !deliveryAddress.trim()) {
+      setError(t("errorDeliveryAddressRequired"));
       return;
     }
     if (cart.cart.items.length === 0 || !cart.cart.listingType || !cart.cart.listingId) {
@@ -121,7 +151,7 @@ export function CheckoutForm({ locale }: { locale: string }) {
         })),
         customerName,
         customerPhone,
-        fulfillmentType: deliveryEnabled ? fulfillmentType : "pickup",
+        fulfillmentType: effectiveFulfillment,
         deliveryAddress: deliveryAddress || undefined,
         fulfillmentCity: fulfillmentCity || undefined,
         preferredDate: preferredDate || undefined,
@@ -161,6 +191,11 @@ export function CheckoutForm({ locale }: { locale: string }) {
                 {item.selectedOptions.map((o) => `${o.label}: ${o.valueLabel}`).join(" · ")}
               </p>
             )}
+            {unavailableKeys.includes(item.key) && (
+              <p className="text-xs font-semibold text-red-600" data-testid="item-not-at-store">
+                {t("itemNotAtStore")}
+              </p>
+            )}
           </div>
         ))}
         <div className="mt-2 space-y-1 border-t border-ink/8 pt-2 text-sm dark:border-white/10">
@@ -186,14 +221,112 @@ export function CheckoutForm({ locale }: { locale: string }) {
             <span>{t("totalLabel")}</span>
             <span>${grandTotal.toFixed(2)}</span>
           </div>
-          {fulfillmentCity && (
-            <div className="flex items-center justify-between border-t border-ink/8 pt-1.5 text-ink/70 dark:border-white/10 dark:text-sand/70">
-              <span>{t("selectCityLabel")}</span>
-              <span className="font-semibold">{branches.find((b) => b.value === fulfillmentCity)?.label}</span>
-            </div>
-          )}
         </div>
       </div>
+
+      {/* 1 — Choose Your Store (multi-branch businesses only; every
+          single-location business's checkout is unchanged). Nothing is
+          pre-selected and a branch that isn't active can't be chosen. The
+          server re-validates the branch and every item's availability there. */}
+      {branches.length > 0 && (
+        <div data-testid="choose-store">
+          <p className="text-sm font-semibold">{t("chooseStoreTitle")}</p>
+          <p className="mb-2 mt-0.5 text-xs text-ink/55 dark:text-sand/55">{t("chooseStoreHint")}</p>
+          <div role="radiogroup" aria-label={t("chooseStoreTitle")} className="space-y-2">
+            {branches.map((branch) => {
+              const orderable = isBranchOrderable(branch);
+              const checked = selectedBranch?.value === branch.value;
+              const missing = orderable ? unavailableCartItemKeys(branch, cart.cart.items).length : 0;
+              const status = branch.status ?? "active";
+              return (
+                <button
+                  key={branch.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  aria-disabled={!orderable}
+                  disabled={!orderable}
+                  data-branch={branch.value}
+                  onClick={() => onChooseBranch(branch)}
+                  className={`flex w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-start text-sm transition-colors ${
+                    checked
+                      ? "border-primary bg-primary/8"
+                      : orderable
+                        ? "border-ink/12 hover:border-primary/40 dark:border-white/15"
+                        : "cursor-not-allowed border-ink/8 bg-ink/[0.02] opacity-70 dark:border-white/10"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                      checked ? "border-primary" : "border-ink/25 dark:border-white/30"
+                    }`}
+                  >
+                    {checked && <span className="h-2 w-2 rounded-full bg-primary" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className={`font-semibold ${checked ? "text-primary-800" : ""}`}>{branchName(branch, locale)}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-ink/5 text-ink/60 dark:bg-white/10 dark:text-sand/60"
+                        }`}
+                      >
+                        {status === "active" ? t("storeAvailable") : status === "coming_soon" ? t("storeComingSoon") : t("storeNotAvailable")}
+                      </span>
+                    </span>
+                    {branch.name && <span className="mt-0.5 block text-xs text-ink/60 dark:text-sand/60">{branchCity(branch, locale)}</span>}
+                    {orderable && (branch.pickupEnabled !== undefined || branch.deliveryEnabled !== undefined) && (
+                      <span className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-ink/60 dark:text-sand/60">
+                        {branch.pickupEnabled && <span className="rounded-full border border-ink/10 px-2 py-0.5 dark:border-white/15">{t("fulfillmentPickup")}</span>}
+                        {branch.deliveryEnabled && cart.cart.deliveryEnabled && (
+                          <span className="rounded-full border border-ink/10 px-2 py-0.5 dark:border-white/15">{t("fulfillmentDelivery")}</span>
+                        )}
+                      </span>
+                    )}
+                    {missing > 0 && <span className="mt-1 block text-xs font-semibold text-red-600">{t("storeItemsUnavailable", { count: missing })}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {pendingSwitch && selectedBranch && (
+            <div role="alertdialog" aria-labelledby="switch-store-title" data-testid="switch-store-confirm" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <p id="switch-store-title" className="font-semibold">{t("switchStoreTitle")}</p>
+              <p className="mt-1">{t("switchStoreBody", { from: chosenBranchLabel(selectedBranch), to: chosenBranchLabel(pendingSwitch) })}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="switch-store-yes"
+                  onClick={() => {
+                    cart.switchBranchClearingCart(pendingSwitch.value);
+                    setPendingSwitch(null);
+                    cart.backToCart();
+                  }}
+                  className="rounded-full bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  {t("switchStoreConfirm")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="switch-store-no"
+                  onClick={() => setPendingSwitch(null)}
+                  className="rounded-full border border-amber-400 px-4 py-2 text-xs font-bold hover:bg-amber-100"
+                >
+                  {t("switchStoreCancel", { from: chosenBranchLabel(selectedBranch) })}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selectedBranch && !pendingSwitch && (
+            <p className="mt-2 rounded-xl bg-primary/8 px-3.5 py-2.5 text-sm font-semibold text-primary-800" data-testid="ordering-from" role="status">
+              {t("orderingFrom", { store: chosenBranchLabel(selectedBranch) })}
+            </p>
+          )}
+        </div>
+      )}
 
       <div>
         <label htmlFor="checkout-name" className="sr-only">
@@ -224,7 +357,7 @@ export function CheckoutForm({ locale }: { locale: string }) {
         />
       </div>
 
-      {deliveryEnabled && (
+      {showFulfillmentStep && deliveryEnabled && pickupEnabled && (
         <div>
           <label className="mb-1.5 block text-sm font-semibold">{t("fulfillmentLabel")}</label>
           <div className="grid grid-cols-2 gap-2">
@@ -246,7 +379,7 @@ export function CheckoutForm({ locale }: { locale: string }) {
         </div>
       )}
 
-      {deliveryEnabled && fulfillmentType === "delivery" && (
+      {showFulfillmentStep && effectiveFulfillment === "delivery" && (
         <div>
           <label htmlFor="checkout-address" className="sr-only">
             {t("deliveryAddressLabel")}
@@ -259,44 +392,6 @@ export function CheckoutForm({ locale }: { locale: string }) {
             onChange={(e) => setDeliveryAddress(e.target.value)}
             className={inputClass}
           />
-        </div>
-      )}
-
-      {/* City/branch step — renders ONLY when the business populated
-          AddToCartBusiness.branches (currently just Flormar Hargeisa's two
-          real branches). Every single-location business's checkout is
-          byte-for-byte unchanged. Never pre-selects one: fulfillmentCity
-          starts `null` and stays that way until the shopper actively picks
-          one, so there is no silent default. */}
-      {branches.length > 0 && (
-        <div role="radiogroup" aria-label={t("selectCityLabel")}>
-          <label className="mb-1.5 block text-sm font-semibold">{t("selectCityLabel")}</label>
-          <div className="space-y-2">
-            {branches.map((branch) => (
-              <button
-                key={branch.value}
-                type="button"
-                role="radio"
-                aria-checked={fulfillmentCity === branch.value}
-                onClick={() => setFulfillmentCity(branch.value)}
-                className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-start text-sm font-semibold transition-colors ${
-                  fulfillmentCity === branch.value
-                    ? "border-primary bg-primary/8 text-primary-800"
-                    : "border-ink/12 text-ink/70 hover:border-primary/40 dark:border-white/15 dark:text-sand/70"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-                    fulfillmentCity === branch.value ? "border-primary" : "border-ink/25 dark:border-white/30"
-                  }`}
-                >
-                  {fulfillmentCity === branch.value && <span className="h-2 w-2 rounded-full bg-primary" />}
-                </span>
-                {branch.label}
-              </button>
-            ))}
-          </div>
         </div>
       )}
 

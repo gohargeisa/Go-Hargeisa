@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapRestaurant, mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { restaurants as mockRestaurants } from "@/lib/mock-data";
 import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
 import type { Restaurant } from "@/types";
@@ -59,13 +60,14 @@ async function _getRestaurantBySlug(slug: string): Promise<Restaurant | null> {
 
   const { data: reviewRows } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("listing_type", "restaurant")
     .eq("listing_id", restaurant.id)
     .eq("status", "published")
     .order("created_at", { ascending: false });
 
-  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, r.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
+  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, names.get(r.user_id) ?? "Guest"));
   return mapRestaurant(restaurant, reviews);
 }
 

@@ -1,4 +1,5 @@
 import type { OrderableListingType, ProductAddon, ProductCategory, SelectedProductOption } from "@/types";
+import type { CartBranch } from "@/lib/branches/types";
 
 /** One line in the cart. `key` identifies a distinct line (same product with
  * a different add-on selection is a separate line, e.g. two "10 Roses"
@@ -45,7 +46,12 @@ export interface CartState {
    * `deliveryEnabled` is) so CheckoutForm can render the city/branch step
    * without a second business lookup. Empty/absent for every single-branch
    * business. */
-  branches?: { value: string; label: string }[];
+  branches?: CartBranch[];
+  /** The branch the shopper explicitly chose (CartBranch.value). Carts are
+   * branch-specific: once chosen, changing it with items in the cart needs
+   * the shopper to confirm clearing the cart (CartContext.chooseBranch). Never
+   * set automatically. Absent/null until the shopper picks one. */
+  selectedBranch?: string | null;
   items: CartItem[];
   /** Idempotency key for the current checkout attempt — generated once
    * (see CartContext.getOrderAttemptId) and cleared only when the cart is,

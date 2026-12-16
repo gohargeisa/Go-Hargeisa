@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { listingKey } from "@/lib/utils/listing-key";
 import { requireBusinessAccess } from "@/lib/supabase/guards";
 import { mapReview, mapBusinessOffer } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import type { Locale } from "@/lib/i18n/config";
 import type { Database } from "@/types/database";
 import type { BusinessListingType, Booking, BusinessSubscription, BusinessMessage, Review, BusinessOffer, BusinessPermissions } from "@/types";
@@ -79,7 +80,7 @@ type ListingAccess = { accessKind: "owner" | "granted"; permissions?: BusinessPe
 function hotelRowToListing(h: HotelQueryRow, access: ListingAccess): OwnedListing {
   return {
     listingType: "hotel", id: h.id, slug: h.slug, name: h.name,
-    logo: h.logo_url ?? undefined, coverImage: h.cover_image, address: h.address,
+    logo: h.logo_url ?? undefined, coverImage: h.cover_image ?? "", address: h.address,
     phone: h.phone ?? undefined, website: h.website ?? undefined,
     rating: Number(h.rating), reviewCount: h.review_count, createdAt: h.created_at,
     serviceTags: h.amenities ?? [], hasDescription: Boolean(h.description?.trim()),
@@ -472,7 +473,12 @@ function mapBooking(row: {
   payment_status?: Booking["paymentStatus"]; payment_method?: string | null; user_id?: string | null;
   hotel_rooms?: { name: string } | null;
   hotels?: { name: string; slug: string } | null;
+  price_status?: Booking["priceStatus"] | null; quoted_price_per_night?: number | string | null; quoted_currency?: string | null;
+  quoted_total?: number | string | null; confirmed_price_per_night?: number | string | null; confirmed_total?: number | string | null;
+  confirmed_currency?: string | null; price_confirmed_at?: string | null; status_reason?: string | null; status_changed_at?: string | null;
+  availability_basis?: Booking["availabilityBasis"] | null; source?: string | null;
 }): Booking {
+  const num = (v: number | string | null | undefined) => (v == null || v === "" ? undefined : Number(v));
   return {
     id: row.id,
     hotelId: row.hotel_id,
@@ -497,6 +503,18 @@ function mapBooking(row: {
     paymentMethod: row.payment_method ?? undefined,
     userId: row.user_id ?? undefined,
     createdAt: row.created_at,
+    priceStatus: row.price_status ?? undefined,
+    quotedPricePerNight: num(row.quoted_price_per_night),
+    quotedCurrency: row.quoted_currency ?? undefined,
+    quotedTotal: num(row.quoted_total),
+    confirmedPricePerNight: num(row.confirmed_price_per_night),
+    confirmedTotal: num(row.confirmed_total),
+    confirmedCurrency: row.confirmed_currency ?? undefined,
+    priceConfirmedAt: row.price_confirmed_at ?? undefined,
+    statusReason: row.status_reason ?? undefined,
+    statusChangedAt: row.status_changed_at ?? undefined,
+    availabilityBasis: row.availability_basis ?? undefined,
+    source: row.source ?? undefined,
   };
 }
 
@@ -672,12 +690,13 @@ export async function getReviewsForListing(listingType: BusinessListingType, lis
   const supabase = await createClient();
   const { data } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("listing_type", listingType)
     .eq("listing_id", listingId)
     .order("created_at", { ascending: false });
 
-  return (data ?? []).map((row: any) => mapReview(row, row.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (data ?? []).map((row: any) => row.user_id));
+  return (data ?? []).map((row: any) => mapReview(row, names.get(row.user_id) ?? "Guest"));
 }
 
 /** Reads (or lazily creates, defaulting to 'basic') the subscription row for a listing. */

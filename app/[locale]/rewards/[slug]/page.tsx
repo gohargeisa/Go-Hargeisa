@@ -12,6 +12,7 @@ import { buildLoyaltyQrPayload } from "@/lib/loyalty/constants";
 import { programName, programDescription } from "@/lib/loyalty/helpers";
 import { LoyaltyJoinGate } from "@/components/loyalty/loyalty-join-gate";
 import { LoyaltyExperience } from "@/components/loyalty/loyalty-experience";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export default async function RewardsPage({
   const breadcrumbs = (
     <Breadcrumbs
       items={[
-        { label: tNav("cityServices"), href: `/${locale}/city-services` },
+        ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
         { label: ctx.listing.name, href: `/${locale}/city-services/${ctx.listing.slug}` },
         { label: t("breadcrumb"), href: `/${locale}/rewards/${ctx.listing.slug}` },
       ]}

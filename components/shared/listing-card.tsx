@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { ArrowRight, MapPin, Star } from "lucide-react";
+import { ArrowRight, ImageOff, MapPin, Star } from "lucide-react";
 import { useImageLoaded } from "@/lib/hooks/use-image-loaded";
 import { RatingBadge } from "./rating-badge";
 import { FavoriteButton } from "./favorite-button";
@@ -22,7 +22,7 @@ export function ListingCard({
   listingId?: string; initiallyFavorited?: boolean; locale?: string;
 }) {
   const t = useTranslations("listings");
-  const { loaded, imgRef, onLoad } = useImageLoaded();
+  const { loaded, failed, imgRef, onLoad, onError } = useImageLoaded();
 
   return (
     <AnimatedCard lift={6} className="group h-full w-full">
@@ -31,16 +31,27 @@ export function ListingCard({
         className="flex h-full flex-col overflow-hidden rounded-xl3 border border-ink/8 bg-white shadow-soft transition-shadow duration-300 ease-premium hover:border-primary/25 hover:shadow-card dark:border-white/10 dark:bg-white/[0.04]"
       >
         <div className="relative h-52 overflow-hidden sm:h-56">
-          {!loaded && <div className="skeleton absolute inset-0" aria-hidden="true" />}
-          <Image
-            ref={imgRef}
-            src={image}
-            alt={title}
-            fill
-            sizes="(max-width: 767px) 78vw, (max-width: 1024px) 33vw, 25vw"
-            onLoad={onLoad}
-            className={`object-cover transition-all duration-500 ease-premium group-hover:scale-105 ${loaded ? "opacity-100" : "opacity-0"}`}
-          />
+          {!loaded && !failed && <div className="skeleton absolute inset-0" aria-hidden="true" />}
+          {failed || !image ? (
+            <div
+              className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-primary/15 via-secondary/10 to-primary/5 dark:from-primary/20 dark:via-secondary/20 dark:to-white/5"
+              role="img"
+              aria-label={title}
+            >
+              <ImageOff size={40} strokeWidth={1.5} className="text-primary/40" aria-hidden="true" />
+            </div>
+          ) : (
+            <Image
+              ref={imgRef}
+              src={image}
+              alt={title}
+              fill
+              sizes="(max-width: 767px) 78vw, (max-width: 1024px) 33vw, 25vw"
+              onLoad={onLoad}
+              onError={onError}
+              className={`object-cover transition-all duration-500 ease-premium group-hover:scale-105 ${loaded ? "opacity-100" : "opacity-0"}`}
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
           {reviewCount > 0 && (
             <div className="absolute start-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1.5 text-xs font-bold text-ink shadow-sm backdrop-blur">

@@ -2,15 +2,55 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapHotel, mapReview, mapHotelRoom, mapRestaurant, mapCafe } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { hotels as mockHotels } from "@/lib/mock-data";
 import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
+import {
+  isHotelSlugPublic,
+  isHotelSlugExcluded,
+  EXCLUDED_HOTEL_SLUGS,
+  HOTELS_PRESENTATION_MODE,
+  PRESENTATION_HOTEL_SLUGS,
+  filterHotelsForPresentation,
+} from "@/lib/config/features";
 import type { Hotel } from "@/types";
 
-export async function getHotels(options?: { q?: string; featuredOnly?: boolean; limit?: number; partnerOnly?: boolean }): Promise<Hotel[]> {
+// Permanently excluded hotels (lib/config/features.ts) never leave this
+// module through the public functions below — in any mode, mock or real.
+// Slugs are [a-z0-9-] only, so the PostgREST list needs no quoting.
+const EXCLUDED_LIST = `(${EXCLUDED_HOTEL_SLUGS.join(",")})`;
+
+type HotelListOptions = { q?: string; featuredOnly?: boolean; limit?: number; partnerOnly?: boolean };
+
+/**
+ * PUBLIC hotel list: only hotels the public may see — published, not
+ * permanently excluded, and (presentation mode) on the allowlist. The
+ * visibility rule is enforced here, in the query, so a public caller that
+ * forgets filterHotelsForPresentation() still cannot expose a hidden or
+ * excluded hotel. Admin screens use getHotelsForAdmin() instead.
+ */
+export async function getHotels(options?: HotelListOptions): Promise<Hotel[]> {
+  return listHotels(options, true);
+}
+
+/**
+ * ADMIN/internal hotel list (owner dashboard counts, local admin preview):
+ * every published hotel except the permanently excluded ones, regardless of
+ * the presentation allowlist. Callers must already be behind an owner guard.
+ */
+export async function getHotelsForAdmin(options?: HotelListOptions): Promise<Hotel[]> {
+  return listHotels(options, false);
+}
+
+async function listHotels(options: HotelListOptions | undefined, publicOnly: boolean): Promise<Hotel[]> {
   const { q, featuredOnly, limit, partnerOnly } = options ?? {};
+  // Presentation mode with an empty allowlist: no hotel is public — skip the query entirely.
+  const allowlist = PRESENTATION_HOTEL_SLUGS.filter((s) => /^[a-z0-9-]+$/.test(s) && !isHotelSlugExcluded(s));
+  if (publicOnly && HOTELS_PRESENTATION_MODE && allowlist.length === 0) return [];
 
   if (!isSupabaseConfigured()) {
-    let results = mockHotels;
+    let results = mockHotels.filter((h) => !isHotelSlugExcluded(h.slug));
+    if (publicOnly) results = filterHotelsForPresentation(results);
     if (featuredOnly) results = results.filter((h) => h.featured);
     if (partnerOnly) results = results.filter((h) => h.isPartner);
     if (q) {
@@ -32,6 +72,9 @@ export async function getHotels(options?: { q?: string; featuredOnly?: boolean; 
     .order("is_pinned", { ascending: false })
     .order("featured", { ascending: false });
 
+  // In the query (not afterwards), so `limit` still returns full pages.
+  if (EXCLUDED_HOTEL_SLUGS.length) query = query.not("slug", "in", EXCLUDED_LIST);
+  if (publicOnly && HOTELS_PRESENTATION_MODE) query = query.in("slug", allowlist);
   if (featuredOnly) query = query.eq("featured", true);
   if (partnerOnly) query = query.eq("is_partner", true);
   if (q) {
@@ -47,10 +90,13 @@ export async function getHotels(options?: { q?: string; featuredOnly?: boolean; 
     return [];
   }
 
-  return (data ?? []).map((row) => mapHotel(row));
+  const hotels = (data ?? []).map((row) => mapHotel(row));
+  // Second net for the public list (same rule as the query above).
+  return publicOnly ? filterHotelsForPresentation(hotels) : hotels;
 }
 
 async function _getHotelBySlug(slug: string, locale?: string): Promise<Hotel | null> {
+  if (isHotelSlugExcluded(slug)) return null; // detail page, booking page, mobile API detail
   if (!isSupabaseConfigured()) {
     return mockHotels.find((h) => h.slug === slug) ?? null;
   }
@@ -62,14 +108,25 @@ async function _getHotelBySlug(slug: string, locale?: string): Promise<Hotel | n
     .eq("slug", slug)
     .single();
 
-  if (error || !hotel) {
-    return mockHotels.find((h) => h.slug === slug) ?? null;
-  }
+  // With a real database configured, "no row" means not found — never fall
+  // back to mock data. RLS hides drafts from this public client, and the
+  // mock set reuses real slugs (e.g. serene-sarovar-premiere-hargeisa), so
+  // a fallback would render made-up content at a draft hotel's real URL.
+  if (error || !hotel) return null;
 
+  return assembleHotel(supabase, hotel, locale);
+}
+
+type HotelReadClient = ReturnType<typeof createPublicClient>;
+
+/** Shared by the public page (anon client — RLS only exposes published
+ * hotels and their rooms) and the admin draft preview (the signed-in
+ * owner's client — RLS lets the platform owner read drafts too). */
+async function assembleHotel(supabase: HotelReadClient, hotel: any, locale?: string): Promise<Hotel> {
   const [{ data: reviewRows }, { data: roomRows }, restaurantRow, cafeRow] = await Promise.all([
     supabase
       .from("reviews")
-      .select("*, profiles(full_name)")
+      .select("*")
       .eq("listing_type", "hotel")
       .eq("listing_id", hotel.id)
       .eq("status", "published")
@@ -87,8 +144,9 @@ async function _getHotelBySlug(slug: string, locale?: string): Promise<Hotel | n
       : Promise.resolve(null),
   ]);
 
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
   const reviews = (reviewRows ?? []).map((r: any) =>
-    mapReview(r, r.profiles?.full_name ?? "Guest")
+    mapReview(r, names.get(r.user_id) ?? "Guest")
   );
   const rooms = (roomRows ?? []).map((r: any) => mapHotelRoom(r));
 
@@ -106,6 +164,34 @@ async function _getHotelBySlug(slug: string, locale?: string): Promise<Hotel | n
 
 /** Cached per-request: dedupes calls from generateMetadata + the page itself. */
 export const getHotelBySlug = cache(_getHotelBySlug);
+
+/**
+ * PUBLIC hotel detail routes (page AND generateMetadata): null unless the
+ * slug is allowed by presentation mode AND the hotel is readable. The
+ * visibility check runs before any lookup, so a hidden slug never loads a
+ * hotel (real or mock) into the 404 page's metadata.
+ */
+export async function getPublicHotelBySlug(slug: string, locale?: string): Promise<Hotel | null> {
+  if (!isHotelSlugPublic(slug)) return null;
+  return getHotelBySlug(slug, locale);
+}
+
+/**
+ * Admin-only draft preview: loads ANY hotel by id (draft, published or
+ * archived) through the signed-in user's own Supabase client, so the
+ * existing RLS decides access ("Owners manage hotels" / rooms policies) —
+ * an anonymous or unauthorized caller simply gets null. Never falls back
+ * to mock data and is never cached, so the preview always reflects the
+ * latest saved draft. The caller must also gate the route itself.
+ */
+export async function getHotelForAdminPreview(id: string, locale?: string): Promise<Hotel | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { createClient } = await import("@/lib/supabase/server");
+  const supabase = await createClient();
+  const { data: hotel, error } = await supabase.from("hotels").select("*").eq("id", id).single();
+  if (error || !hotel) return null;
+  return assembleHotel(supabase as unknown as HotelReadClient, hotel, locale);
+}
 
 export async function getNearbyAttractionsForHotel(hotelId: string) {
   const { attractions: mockAttractions } = await import("@/lib/mock-data");
@@ -138,7 +224,7 @@ export async function getNearbyAttractionsForHotel(hotelId: string) {
 
 export async function getAllHotelSlugs(): Promise<string[]> {
   if (!isSupabaseConfigured()) {
-    return mockHotels.map((h) => h.slug);
+    return mockHotels.map((h) => h.slug).filter((s) => !isHotelSlugExcluded(s));
   }
 
   const supabase = createPublicClient();
@@ -147,9 +233,7 @@ export async function getAllHotelSlugs(): Promise<string[]> {
     .select("slug")
     .eq("status", "published");
 
-  if (!data || data.length === 0) {
-    return mockHotels.map((h) => h.slug);
-  }
-
-  return data.map((row) => row.slug);
+  // Same rule as getHotelBySlug: a configured database with no published
+  // hotels pre-renders nothing, rather than pre-rendering mock pages.
+  return (data ?? []).map((row) => row.slug).filter((s) => !isHotelSlugExcluded(s));
 }

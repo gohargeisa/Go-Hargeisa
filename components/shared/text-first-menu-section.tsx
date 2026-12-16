@@ -8,6 +8,8 @@ import { SecondaryButton } from "@/components/shared/buttons";
 import { usePaginatedProducts } from "@/lib/hooks/use-paginated-products";
 import type { AddToCartBusiness } from "@/lib/cart/cart-context";
 import { productLocalizedName, productLocalizedDescription } from "@/lib/utils/product-i18n";
+import { withoutDishImages } from "@/lib/utils/restaurant-menu";
+import { RestaurantMenuItem } from "@/components/shared/restaurant-menu-item";
 import type { Product } from "@/types";
 
 const PAGE_SIZE = 48;
@@ -50,7 +52,12 @@ export function TextFirstMenuSection({
   storeName,
   categoryOrder,
   stickyTopPx,
+  restaurantLayout = false,
 }: {
+  /** Restaurant menus only: never show dish photos (rows or detail dialog) and use the compact
+   * card rows (components/shared/restaurant-menu-item.tsx). Off by default — café and other
+   * menus that share this component keep their existing rows unchanged. */
+  restaurantLayout?: boolean;
   initialProducts: Product[];
   initialTotal: number;
   business: AddToCartBusiness;
@@ -72,7 +79,7 @@ export function TextFirstMenuSection({
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
 
-  const { items: products, loading, hasMore, loadMore } = usePaginatedProducts({
+  const { items: loadedProducts, loading, hasMore, loadMore } = usePaginatedProducts({
     listingId: business.listingId,
     listingType: business.listingType,
     initialItems: initialProducts,
@@ -80,6 +87,11 @@ export function TextFirstMenuSection({
     pageSize: PAGE_SIZE,
     filters: {},
   });
+  // Applies to every page, including ones fetched by "Load More".
+  const products = useMemo(
+    () => (restaurantLayout ? loadedProducts.map(withoutDishImages) : loadedProducts),
+    [loadedProducts, restaurantLayout]
+  );
 
   const grouped = useMemo(() => {
     const map = new Map<string, Product[]>();
@@ -184,6 +196,13 @@ export function TextFirstMenuSection({
               <span className="h-px flex-1 translate-y-[-0.15em] bg-ink/12 dark:bg-white/12" aria-hidden="true" />
             </div>
 
+            {restaurantLayout ? (
+              <div className="mt-4 grid gap-3 sm:gap-4 md:grid-cols-2">
+                {items.map((product) => (
+                  <RestaurantMenuItem key={product.id} product={product} locale={locale} onOpen={setSelected} />
+                ))}
+              </div>
+            ) : (
             <ul className="mt-3 divide-y divide-ink/[0.08] dark:divide-white/[0.08]">
               {items.map((product) => {
                 const name = productLocalizedName(product, locale);
@@ -253,6 +272,7 @@ export function TextFirstMenuSection({
                 );
               })}
             </ul>
+            )}
           </section>
         ))}
       </div>
@@ -271,7 +291,7 @@ export function TextFirstMenuSection({
           storeName={storeName}
           business={business}
           locale={locale}
-          layout={selected.image ? "spacious" : "compact"}
+          layout={!restaurantLayout && selected.image ? "spacious" : "compact"}
           onClose={() => setSelected(null)}
         />
       )}

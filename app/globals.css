@@ -181,6 +181,12 @@ body:has([data-mobile-action-bar]) [data-global-bottom-nav] {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+  /* Reveal (components/home/reveal.tsx): the server renders its hidden starting state inline; with
+     reduced motion the content must be visible immediately, also before hydration. */
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 /* No Leaflet/Google Maps container rules needed here — every map is
@@ -321,3 +327,14 @@ body:has([data-mobile-action-bar]) [data-global-bottom-nav] {
    unrelated open-status-badge "opens soon" dot (h-1.5/w-1.5) never shares —
    that status color stays untouched everywhere, including on this page. */
 [data-partner-theme] .h-7.w-7.bg-amber-500 { background-color: var(--pt-accent); }
+
+
+/* Mobile pages with a stacked bottom CTA (Reserve a Table / View cart) above
+   the fixed action bar: keep the end of the document (the site footer's last
+   line) scrollable clear of both fixed bars. Added/removed by the CTA bar
+   components; below lg only, matching their lg:hidden. */
+@media (max-width: 1023.98px) {
+  body.has-mobile-cta {
+    padding-bottom: calc(4.75rem + 3.85rem + max(0.75rem, env(safe-area-inset-bottom)));
+  }
+}

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { SearchX } from "lucide-react";
+import { BedDouble, SearchX } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { HotelCard } from "@/components/shared/hotel-card";
 import { SearchWithin } from "@/components/shared/search-within";
@@ -85,7 +85,12 @@ export function HotelsPageClient({
       </Reveal>
 
       {filteredHotels.total === 0 ? (
-        <EmptyState icon={SearchX} title={t("noHotelsMatch")} description={t("adjustFilters")} className="mt-12" />
+        initialHotels.length === 0 && !searchParams.q ? (
+          // Nothing is listed at all (no search or filter involved) — don't suggest the visitor filtered.
+          <EmptyState icon={BedDouble} title={t("noHotelsListedYet")} description={t("noHotelsListedYetHint")} className="mt-12" />
+        ) : (
+          <EmptyState icon={SearchX} title={t("noHotelsMatch")} description={t("adjustFilters")} className="mt-12" />
+        )
       ) : (
         <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
           {/* Filters Sidebar */}

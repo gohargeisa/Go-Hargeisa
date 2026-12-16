@@ -105,6 +105,9 @@ export interface LoyaltyTransaction {
   referenceId: string | null;
   description: string | null;
   createdAt: string;
+  /** Branch where it happened (multi-branch programs, e.g. Flormar Hargeisa / Muqdisho). Absent when unknown/online. */
+  branchId?: string | null;
+  branch?: { name: string; nameAr: string | null; nameSo: string | null } | null;
 }
 
 export interface LoyaltyReward {

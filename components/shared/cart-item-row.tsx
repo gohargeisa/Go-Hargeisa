@@ -15,9 +15,12 @@ export function CartItemRow({ item, locale }: { item: CartItem; locale: Locale }
 
   return (
     <div className="flex gap-3 py-3">
-      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-ink/5 dark:bg-white/5">
-        {item.image && <Image src={item.image} alt={name} fill sizes="64px" className="object-cover" />}
-      </div>
+      {/* Only when the item has a photo — text-only items (e.g. restaurant dishes) get no empty tile. */}
+      {item.image && (
+        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-ink/5 dark:bg-white/5">
+          <Image src={item.image} alt={name} fill sizes="64px" className="object-cover" />
+        </div>
+      )}
       <div className="min-w-0 flex-1">
         <p dir="auto" className="truncate text-sm font-semibold">{name}</p>
         {item.variantName && <p dir="auto" className="truncate text-xs text-ink/60 dark:text-sand/60">{item.variantName}</p>}

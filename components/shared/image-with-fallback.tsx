@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image, { type ImageProps } from "next/image";
 import { ImageOff } from "lucide-react";
+import { isBrokenImage } from "@/lib/hooks/use-image-loaded";
 
 /**
  * A drop-in `next/image` for photos whose URL comes from user/business data
@@ -25,14 +26,26 @@ export function ImageWithFallback({
   alt,
   className,
   fallbackClassName,
+  fallback,
   onError,
   ...rest
 }: Omit<ImageProps, "src"> & {
   src?: string | null;
   /** Extra classes for the placeholder box (e.g. a matching rounded corner). */
   fallbackClassName?: string;
+  /** Custom placeholder (e.g. a logo initial) shown instead of the default "no photo" box. */
+  fallback?: ReactNode;
 }) {
   const [errored, setErrored] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  // An image that fails before hydration (blocked, 404) never reaches React's
+  // onError, so check the element once on mount as well.
+  useEffect(() => {
+    if (imgRef.current && isBrokenImage(imgRef.current)) setErrored(true);
+  }, [src]);
+
+  if ((!src || errored) && fallback !== undefined) return <>{fallback}</>;
 
   if (!src || errored) {
     const labelledAlt = typeof alt === "string" && alt.trim() ? alt : undefined;
@@ -49,6 +62,7 @@ export function ImageWithFallback({
 
   return (
     <Image
+      ref={imgRef}
       src={src}
       alt={alt}
       className={className}

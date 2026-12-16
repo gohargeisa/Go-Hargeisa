@@ -442,6 +442,9 @@ export interface Category {
 
 export type PaymentStatus = "unpaid" | "pending" | "paid" | "refunded";
 
+/** Hotel booking lifecycle: pending -> confirmed | rejected | cancelled; confirmed -> cancelled | completed. */
+export type BookingStatus = "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
+
 export interface Booking {
   id: string;
   hotelId: string;
@@ -460,13 +463,27 @@ export interface Booking {
   roomsCount: number;
   checkIn: string;
   checkOut: string;
-  status: "pending" | "confirmed" | "cancelled" | "completed";
+  status: BookingStatus;
   notes?: string;
   bookingReference?: string;
   paymentStatus: PaymentStatus;
   paymentMethod?: string;
   userId?: string;
   createdAt: string;
+  /** Stage 4 request fields (absent on rows created before them). */
+  priceStatus?: "hotel_confirmed" | "published_online" | "pending_verification" | "contact_for_pricing";
+  quotedPricePerNight?: number;
+  quotedCurrency?: string;
+  /** Only ever set from a hotel-confirmed rate. */
+  quotedTotal?: number;
+  confirmedPricePerNight?: number;
+  confirmedTotal?: number;
+  confirmedCurrency?: string;
+  priceConfirmedAt?: string;
+  statusReason?: string;
+  statusChangedAt?: string;
+  availabilityBasis?: "request_only" | "inventory_checked";
+  source?: string;
 }
 
 export interface BusinessMetricEvent {
@@ -538,6 +555,7 @@ export type NotificationCategory =
   | "join_request_approved"
   | "join_request_rejected"
   | "booking_new"
+  | "booking_cancelled_by_guest"
   | "booking_status"
   | "reservation_new"
   | "order_new"
@@ -734,7 +752,21 @@ export interface Destination {
   highlights?: string[];
 }
 
-export type RoomType = "standard" | "deluxe" | "twin" | "family" | "executive_suite";
+export type RoomType =
+  | "standard"
+  | "deluxe"
+  | "twin"
+  | "family"
+  | "executive_suite"
+  | "single"
+  | "double"
+  | "triple"
+  | "junior_suite"
+  | "suite"
+  | "presidential_suite";
+
+/** Data verification state shared by hotels and their rooms. */
+export type VerificationStatus = "unverified" | "needs_verification" | "verified";
 
 export interface HotelRoom {
   id: string;
@@ -743,14 +775,27 @@ export interface HotelRoom {
   images?: GalleryImage[];
   description?: string;
   sizeSqm?: number;
+  /** 0 = occupancy not verified yet (the DB column is NULL). Every UI that
+   * shows a guest count hides it at 0; the publish validation requires a
+   * real value, so a published room always has one. */
   maxGuests: number;
   bedType?: string;
+  /** Number of beds, when verified. */
+  bedCount?: number;
+  /** ISO 4217 code — "USD" for every current listing. */
+  currency?: string;
+  /** Structured room amenity codes — see lib/config/room-amenities.ts. */
+  amenities?: string[];
+  priceUpdatedAt?: string;
+  verificationStatus?: VerificationStatus;
   bathrooms: number;
   features: string[];
   pricePerNight?: number;
   weekendPrice?: number;
   discountPrice?: number;
   totalRooms: number;
+  /** True only when the hotel has confirmed totalRooms (inventory is managed). */
+  inventoryManaged?: boolean;
   roomType: RoomType;
   isAvailable: boolean;
 }
@@ -830,6 +875,15 @@ export interface Hotel {
   starRating?: number;
   numberOfFloors?: number;
   yearEstablished?: number;
+  /** Hotel-specific policies text (localized), when the hotel has supplied
+   * them. The detail page falls back to the generic policies copy. */
+  policies?: string;
+  /** True only for an unpublished draft that has no map coordinates yet
+   * (admin preview). `location` then holds the city-centre fallback, which
+   * must never be rendered as the hotel's pin. */
+  locationUnset?: boolean;
+  status?: "draft" | "published" | "archived";
+  verificationStatus?: VerificationStatus;
 }
 
 export interface RestaurantMenuItem {
@@ -1267,6 +1321,9 @@ export interface ProductOrder {
    * from a single-location business. See
    * 20260907000018_product_order_fulfillment_city.sql. */
   fulfillmentCity?: string;
+  /** Branch that fulfils the order (multi-branch partners only; see
+   * 20261204000001_partner_branches.sql). Absent for single-location businesses. */
+  branchId?: string;
   preferredDate?: string;
   /** Free-form time/window (e.g. "14:00" or "Afternoon (2-5 PM)") — only
    * ever collected for gift-oriented orders (flowers, cakes, ...); absent

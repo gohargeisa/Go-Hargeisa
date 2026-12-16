@@ -1,4 +1,5 @@
 "use client";
+import { dateFormatter } from "@/lib/i18n/format-date";
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -28,7 +29,7 @@ export function BusinessHeader({
   activeListing: OwnedListing;
 }) {
   const t = useTranslations("businessDashboard");
-  const today = new Intl.DateTimeFormat(locale, { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(
+  const today = dateFormatter(locale, { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(
     new Date()
   );
 

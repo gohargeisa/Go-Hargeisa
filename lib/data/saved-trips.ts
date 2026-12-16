@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { serviceHref } from "@/lib/utils/service-categories";
 import { getServiceCategories } from "@/lib/data/categories";
+import { isHotelSlugExcluded } from "@/lib/config/features";
 
 export interface SavedTripItem {
   id: string;
@@ -73,7 +74,8 @@ export async function getSavedTripsForUser(userId: string): Promise<SavedTrip[]>
   const serviceCategoryMap = new Map((await getServiceCategories()).map((c) => [c.id, c]));
   const lookup = new Map<string, { name: string; image: string; slug: string; categorySlug?: string }>();
   for (const [rows] of [
-    [hotelRows.data ?? []],
+    // Permanently excluded hotels never appear, even in an old saved trip.
+    [(hotelRows.data ?? []).filter((r: { slug: string }) => !isHotelSlugExcluded(r.slug))],
     [restaurantRows.data ?? []],
     [cafeRows.data ?? []],
     [attractionRows.data ?? []],

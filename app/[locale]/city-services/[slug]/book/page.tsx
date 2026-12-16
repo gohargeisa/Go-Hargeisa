@@ -8,12 +8,14 @@ import { getDoctorsForListing, getDepartmentsForListing } from "@/lib/data/docto
 import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { AppointmentBookingForm } from "@/components/shared/appointment-booking-form";
 import { isMedicalAppointmentCategory } from "@/lib/utils/appointment-domain";
+import { CITY_SERVICES_PUBLIC_ENABLED, isPublicCityServiceSlug } from "@/lib/config/features";
 
 export async function generateMetadata({
   params: { locale, slug },
 }: {
   params: { locale: Locale; slug: string };
 }): Promise<Metadata> {
+  if (!isPublicCityServiceSlug(slug)) return {};
   const service = await getCityServiceBySlug(slug, locale);
   if (!service) return {};
   return { title: { absolute: `Book an Appointment — ${service.name} — Go Hargeisa` }, robots: { index: false } };
@@ -26,6 +28,8 @@ export default async function CityServiceBookingPage({
   params: { locale: Locale; slug: string };
   searchParams: { doctor?: string };
 }) {
+  // City Services directory shut down publicly (approved partners excepted; middleware.ts sets the 404).
+  if (!isPublicCityServiceSlug(slug)) notFound();
   const service = await getCityServiceBySlug(slug, locale);
   if (!service) notFound();
 
@@ -65,7 +69,7 @@ export default async function CityServiceBookingPage({
     <>
       <Breadcrumbs
         items={[
-          { label: tNav("cityServices"), href: `/${locale}/city-services` },
+          ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
           { label: service.name, href: `/${locale}/city-services/${service.slug}` },
           { label: bookLabel, href: `/${locale}/city-services/${service.slug}/book` },
         ]}

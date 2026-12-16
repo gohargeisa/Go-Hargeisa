@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ImageOff } from "lucide-react";
+import { ImageWithFallback } from "@/components/shared/image-with-fallback";
 import { useImageLoaded } from "@/lib/hooks/use-image-loaded";
 import { AnimatedCard } from "@/components/shared/animated-card";
 import type { FeaturedPartnerShowcaseItem } from "@/lib/data/featured-partner-showcase";
@@ -19,14 +20,23 @@ import type { FeaturedPartnerShowcaseItem } from "@/lib/data/featured-partner-sh
  * instead of a plain "Explore" link.
  */
 export function FeaturedPartnerCard({ partner }: { partner: FeaturedPartnerShowcaseItem }) {
-  const { loaded, imgRef, onLoad } = useImageLoaded();
+  const { loaded, failed, imgRef, onLoad, onError } = useImageLoaded();
 
   return (
     <AnimatedCard lift={6} className="group h-full w-full min-w-[272px] sm:min-w-[300px]">
       <div className="flex h-full flex-col overflow-hidden rounded-xl3 border border-ink/8 bg-white shadow-soft transition-shadow duration-300 ease-premium hover:border-primary/25 hover:shadow-card dark:border-white/10 dark:bg-white/[0.04]">
         <Link href={partner.href} className="relative block h-40 overflow-hidden sm:h-44" aria-label={partner.name}>
-          {!loaded && <div className="skeleton absolute inset-0" aria-hidden="true" />}
-          {partner.image && (
+          {!loaded && !failed && <div className="skeleton absolute inset-0" aria-hidden="true" />}
+          {(failed || !partner.image) && (
+            <div
+              className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-primary/15 via-secondary/10 to-primary/5 dark:from-primary/20 dark:via-secondary/20 dark:to-white/5"
+              role="img"
+              aria-label={partner.name}
+            >
+              <ImageOff size={40} strokeWidth={1.5} className="text-primary/40" aria-hidden="true" />
+            </div>
+          )}
+          {partner.image && !failed && (
             <Image
               ref={imgRef}
               src={partner.image}
@@ -34,6 +44,7 @@ export function FeaturedPartnerCard({ partner }: { partner: FeaturedPartnerShowc
               fill
               sizes="(max-width: 767px) 78vw, (max-width: 1024px) 33vw, 25vw"
               onLoad={onLoad}
+              onError={onError}
               className={`object-cover transition-all duration-500 ease-premium group-hover:scale-105 ${loaded ? "opacity-100" : "opacity-0"}`}
             />
           )}
@@ -56,7 +67,18 @@ export function FeaturedPartnerCard({ partner }: { partner: FeaturedPartnerShowc
           {!partner.logoBaked && (
             <div className="absolute -top-8 start-5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-white shadow-md dark:border-ink dark:bg-ink">
               {partner.logo ? (
-                <Image src={partner.logo} alt="" width={64} height={64} className="h-full w-full object-cover" />
+                <ImageWithFallback
+                  src={partner.logo}
+                  alt=""
+                  width={64}
+                  height={64}
+                  className="h-full w-full object-contain"
+                  fallback={
+                    <span className="font-display text-xl font-bold text-primary" aria-hidden="true">
+                      {partner.name.charAt(0)}
+                    </span>
+                  }
+                />
               ) : (
                 <span className="font-display text-xl font-bold text-primary" aria-hidden="true">
                   {partner.name.charAt(0)}

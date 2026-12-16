@@ -5,6 +5,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { BRAND_LOGO } from "@/lib/config/brand";
 import { PartnerAcquisitionCta } from "@/components/shared/partner-acquisition-cta";
 import { PrimaryButton } from "@/components/shared/buttons";
+import { ImageWithFallback } from "@/components/shared/image-with-fallback";
 
 /**
  * The reusable, DATA-DRIVEN half of Go Hargeisa's partnership branding —
@@ -12,7 +13,7 @@ import { PrimaryButton } from "@/components/shared/buttons";
  * future category) purely from the real `isPartner`/`partnerStatus`/logo
  * fields every listing row already carries, never a hardcoded business
  * name/slug. This is what closes the gap the curated `PartnerTheme` system
- * (lib/config/partner-themes.ts, used by Flormar/Pinnacle/Grand Haadi's
+ * (lib/config/partner-themes.ts, used by Flormar/Pinnacle's
  * bespoke storefronts) never covered: an ordinary approved partner
  * with no custom brand colors/hero image still deserves a real "Go Hargeisa
  * × {business}" section instead of either nothing, or — worse — the "Want
@@ -82,7 +83,22 @@ export async function PartnerStatusSection({
 
           {logoUrl ? (
             <div className="relative h-14 w-40 shrink-0 sm:h-16 sm:w-44">
-              <Image src={logoUrl} alt={businessName} fill sizes="176px" className="object-contain" />
+              <ImageWithFallback
+                src={logoUrl}
+                alt={businessName}
+                fill
+                sizes="176px"
+                className="object-contain"
+                fallback={
+                  <span
+                    role="img"
+                    aria-label={businessName}
+                    className="flex h-full w-full items-center justify-center font-display text-3xl font-bold text-primary-700 dark:text-primary-300"
+                  >
+                    {businessName.charAt(0)}
+                  </span>
+                }
+              />
             </div>
           ) : (
             <div className="flex h-14 w-40 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-ink/20 text-ink/40 dark:border-white/20 dark:text-sand/40 sm:h-16 sm:w-44">

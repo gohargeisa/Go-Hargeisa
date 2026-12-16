@@ -1,4 +1,5 @@
 "use client";
+import { formatDate as formatLocaleDate } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -27,7 +28,7 @@ function formatDate(iso: string | undefined, locale: string): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" });
+  return formatLocaleDate(date, locale, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function ProposalForm({ request, listingId, revalidatePath, onDone }: { request: EventRequest; listingId: string; revalidatePath: string; onDone: () => void }) {

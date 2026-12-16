@@ -4,6 +4,7 @@ import { ImageOff } from "lucide-react";
 import type { PartnerTheme } from "@/lib/config/partner-themes";
 import { BRAND_LOGO } from "@/lib/config/brand";
 import type { Locale } from "@/lib/i18n/config";
+import { ImageWithFallback } from "@/components/shared/image-with-fallback";
 
 /**
  * "Go Hargeisa × {Partner}" brand-partnership lockup — the reusable half of
@@ -53,7 +54,23 @@ export async function PartnerPartnershipFooter({ theme, locale }: { theme: Partn
 
           {theme.partnerLogo ? (
             <div className="relative h-14 w-40 shrink-0 sm:h-16 sm:w-44">
-              <Image src={theme.partnerLogo} alt={theme.partnerName} fill sizes="176px" className="object-contain" />
+              <ImageWithFallback
+                src={theme.partnerLogo}
+                alt={theme.partnerName}
+                fill
+                sizes="176px"
+                className="object-contain"
+                fallback={
+                  <span
+                    role="img"
+                    aria-label={theme.partnerName}
+                    className="flex h-full w-full items-center justify-center font-display text-3xl font-bold"
+                    style={{ color: theme.accentStrong }}
+                  >
+                    {theme.partnerName.charAt(0)}
+                  </span>
+                }
+              />
             </div>
           ) : (
             <div className="flex h-14 w-40 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-ink/20 text-ink/40 dark:border-white/20 dark:text-sand/40 sm:h-16 sm:w-44">

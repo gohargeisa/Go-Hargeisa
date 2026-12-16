@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
 import { getTranslations } from "next-intl/server";
 import { Building2 } from "lucide-react";
 import { PremiumPageHero } from "@/components/shared/premium-page-hero";
@@ -20,6 +22,7 @@ export async function generateMetadata({
 }: {
   params: { locale: string };
 }): Promise<Metadata> {
+  if (!CITY_SERVICES_PUBLIC_ENABLED) return {};
   return {
     title: "City Services — Hospitals, Mosques, Pharmacies & More",
     description: "Essential city services in Hargeisa: hospitals, mosques, pharmacies, schools, and more.",
@@ -34,6 +37,8 @@ export default async function CityServicesPage({
   params: { locale: string };
   searchParams: { q?: string; category?: string };
 }) {
+  // City Services directory is shut down publicly (lib/config/features.ts; middleware.ts sets the 404 status).
+  if (!CITY_SERVICES_PUBLIC_ENABLED) notFound();
   const t = await getTranslations({ locale, namespace: "cityServices" });
   const groups = await getCityServicesGroupedByCategory(locale);
 

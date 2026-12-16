@@ -81,7 +81,7 @@ export async function HotelBookingCard({
         hotelRating={rating}
         hotelSlug={hotelSlug}
         rooms={rooms}
-        className="flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary-700 text-sm font-semibold text-white shadow-soft transition-all duration-300 ease-premium hover:-translate-y-0.5 hover:bg-primary-800 hover:shadow-card active:scale-95"
+        className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary-700 px-4 py-2.5 text-center text-sm font-semibold leading-tight text-white shadow-soft transition-all duration-300 ease-premium hover:-translate-y-0.5 hover:bg-primary-800 hover:shadow-card active:scale-95"
       />
 
       {(phone || website) && (

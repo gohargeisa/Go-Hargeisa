@@ -1,12 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import dynamic from "next/dynamic";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Menu, X, ArrowRight, ShoppingCart } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { m, AnimatePresence, useReducedMotion } from "framer-motion";
 import type { Locale } from "@/lib/i18n/config";
 import { BRAND_LOGO } from "@/lib/config/brand";
@@ -18,14 +17,13 @@ import { SignOutButton } from "@/components/shared/sign-out-button";
 import { NotificationBell } from "@/components/shared/notification-bell";
 import { CartButton } from "@/components/shared/cart-button";
 import { GlobalSearch } from "@/components/shared/global-search";
-import { MegaMenuGrid } from "@/components/layout/nav-mega-menu";
-import { categoryHref, categoryDisplayName } from "@/lib/utils/category-href";
 import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { useScrollLock } from "@/lib/hooks/use-scroll-lock";
 import { useAndroidBackHandler } from "@/lib/hooks/use-android-back-handler";
 import { useAdminNavItems } from "@/lib/hooks/use-admin-nav-items";
-import { SUPERMARKET_ENABLED } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 import { WeatherIndicator } from "@/components/shared/weather-indicator";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
 import type { WeatherSnapshot } from "@/lib/data/weather";
 import type { SidebarNavItem } from "@/components/shared/sidebar-nav";
 import type { Category } from "@/types";
@@ -66,44 +64,41 @@ function AdminMobileNavRow({ item, onNavigate }: { item: SidebarNavItem; onNavig
   );
 }
 
-// Rendered on every single page (part of the shared header), but its
-// contents (search input, grid, keyboard-nav handling) are only needed once
-// a visitor actually clicks "More" — code-split out of the main header
-// bundle rather than shipped unconditionally on first paint.
-const NavMegaMenu = dynamic(() => import("@/components/layout/nav-mega-menu").then((m) => m.NavMegaMenu), {
-  ssr: false,
-  loading: () => (
-    <span className="inline-flex h-9 w-20 animate-pulse rounded-full bg-white/10" aria-hidden="true" />
-  ),
-});
-
 export function SiteHeader({
   locale,
   initialUser,
-  categories,
   weather,
 }: {
   locale: Locale;
   initialUser: HeaderUser | null;
-  /** Every active, feature-flag-visible category (lib/data/categories.ts
-   * getVisibleCategories) — pinned ones render directly in the nav, the
-   * rest live in the "More" mega menu. Single source of truth for both. */
-  categories: Category[];
+  /** Still passed by app/[locale]/layout.tsx but no longer rendered: the unified homepage
+   * (2026-11-30) replaced the per-category links and the "More" mega menu with Home / Partners /
+   * Services. Categories, their pages and the database are unchanged; they are reached from the
+   * homepage, search and the footer. */
+  categories?: Category[];
   /** Server-fetched, cached current Hargeisa weather (lib/data/weather.ts)
    * — null when the provider is unreachable, in which case WeatherIndicator
    * renders nothing rather than a broken/placeholder state. */
   weather: WeatherSnapshot | null;
 }) {
   const t = useTranslations("nav");
-  const pinnedCategories = categories.filter((c) => c.isPinned);
-  const moreCategories = categories.filter((c) => !c.isPinned);
   const td = useTranslations("dashboard");
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const { user } = useHeaderUser(initialUser);
   const pathname = usePathname();
-  const supermarketHref = `/${locale}/supermarket`;
-  const supermarketActive = pathname === supermarketHref || pathname.startsWith(`${supermarketHref}/`);
+  // Unified-homepage navigation: one homepage instead of a link per section. Every section page
+  // (hotels, restaurants, cafes, supermarket, attractions, ...) still exists at its URL.
+  const servicesHref = `/${locale}/city-services`;
+  const navLinks = [
+    { key: "home", href: `/${locale}`, label: t("home"), active: pathname === `/${locale}` },
+    // Dedicated Partners page (app/[locale]/partners); the homepage keeps its own Partners section.
+    { key: "partners", href: `/${locale}/partners`, label: homeNavText("partners", locale), active: pathname === `/${locale}/partners` },
+    // City Services is hidden from the public site (lib/config/features.ts) — desktop bar and mobile drawer share this list.
+    ...(CITY_SERVICES_PUBLIC_ENABLED
+      ? [{ key: "services", href: servicesHref, label: t("services"), active: pathname === servicesHref || pathname.startsWith(`${servicesHref}/`) }]
+      : []),
+  ];
   const mobileNavRef = useRef<HTMLElement>(null);
   useFocusTrap(mobileNavRef, open);
   useScrollLock(open);
@@ -186,59 +181,30 @@ export function SiteHeader({
         </div>
 
         <nav className="hidden lg:flex flex-1 items-center justify-center gap-2">
-          {pinnedCategories.map((category) => {
-            const href = categoryHref(locale, category);
-            const active = pathname === href || pathname.startsWith(`${href}/`);
-            return (
-              <Link
-                key={category.id}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={`relative rounded-full px-4 py-2 text-[15px] font-medium transition-all duration-300 ease-premium ${
-                  scrolled
-                    ? active
-                      ? "text-primary-700"
-                      : "text-gray-800 hover:text-primary hover:bg-primary/10 dark:text-white/90"
-                    : active
-                      ? "text-white"
-                      : "text-white hover:text-primary hover:bg-white/10"
-                }`}
-              >
-                {categoryDisplayName(category, locale)}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-x-4 -bottom-0.5 h-0.5 rounded-full ${scrolled ? "bg-primary" : "bg-white"}`}
-                  />
-                )}
-              </Link>
-            );
-          })}
-          {SUPERMARKET_ENABLED && (
+          {navLinks.map(({ key, href, label, active }) => (
             <Link
-              href={supermarketHref}
-              aria-current={supermarketActive ? "page" : undefined}
-              className={`relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[15px] font-medium transition-all duration-300 ease-premium ${
+              key={key}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={`relative rounded-full px-4 py-2 text-[15px] font-medium transition-all duration-300 ease-premium ${
                 scrolled
-                  ? supermarketActive
+                  ? active
                     ? "text-primary-700"
                     : "text-gray-800 hover:text-primary hover:bg-primary/10 dark:text-white/90"
-                  : supermarketActive
+                  : active
                     ? "text-white"
                     : "text-white hover:text-primary hover:bg-white/10"
               }`}
             >
-              <ShoppingCart size={15} aria-hidden="true" />
-              {t("supermarketLabel")}
-              {supermarketActive && (
+              {label}
+              {active && (
                 <span
                   aria-hidden="true"
                   className={`absolute inset-x-4 -bottom-0.5 h-0.5 rounded-full ${scrolled ? "bg-primary" : "bg-white"}`}
                 />
               )}
             </Link>
-          )}
-          {moreCategories.length > 0 && <NavMegaMenu locale={locale} categories={moreCategories} scrolled={scrolled} />}
+          ))}
         </nav>
 
         <div className="hidden lg:flex shrink-0 items-center gap-3 ms-auto">
@@ -355,58 +321,21 @@ export function SiteHeader({
                   <WeatherIndicator weather={weather} scrolled className="w-fit" />
                 </div>
               )}
-              {pinnedCategories.map((category) => {
-                const href = categoryHref(locale, category);
-                const active = pathname === href || pathname.startsWith(`${href}/`);
-                return (
-                  <Link
-                    key={category.id}
-                    href={href}
-                    onClick={() => setOpen(false)}
-                    aria-current={active ? "page" : undefined}
-                    className={`rounded-2xl px-4 py-3 text-[15px] font-semibold transition-colors ${
-                      active
-                        ? "bg-primary/10 text-primary-800"
-                        : "text-ink hover:bg-primary/5 hover:text-primary dark:text-white"
-                    }`}
-                  >
-                    {categoryDisplayName(category, locale)}
-                  </Link>
-                );
-              })}
-
-              {SUPERMARKET_ENABLED && (
+              {navLinks.map(({ key, href, label, active }) => (
                 <Link
-                  href={supermarketHref}
+                  key={key}
+                  href={href}
                   onClick={() => setOpen(false)}
-                  aria-current={supermarketActive ? "page" : undefined}
-                  className={`flex items-center gap-2 rounded-2xl px-4 py-3 text-[15px] font-semibold transition-colors ${
-                    supermarketActive
+                  aria-current={active ? "page" : undefined}
+                  className={`rounded-2xl px-4 py-3 text-[15px] font-semibold transition-colors ${
+                    active
                       ? "bg-primary/10 text-primary-800"
                       : "text-ink hover:bg-primary/5 hover:text-primary dark:text-white"
                   }`}
                 >
-                  <ShoppingCart size={16} aria-hidden="true" />
-                  {t("supermarketLabel")}
+                  {label}
                 </Link>
-              )}
-
-              {moreCategories.length > 0 && (
-                <div className="mt-1 border-t border-ink/8 pt-3 dark:border-white/10">
-                  <p className="px-1 pb-2 text-xs font-bold uppercase tracking-[0.14em] text-ink/40 dark:text-sand/40">
-                    {t("moreCategoriesLabel")}
-                  </p>
-                  <MegaMenuGrid locale={locale} categories={moreCategories} onNavigate={() => setOpen(false)} />
-                  <Link
-                    href={`/${locale}/city-services`}
-                    onClick={() => setOpen(false)}
-                    className="mt-2 flex items-center justify-between rounded-2xl px-3 py-2.5 text-sm font-semibold text-primary-700"
-                  >
-                    {t("browseAllCategories")}
-                    <ArrowRight size={14} className="rtl:rotate-180" aria-hidden="true" />
-                  </Link>
-                </div>
-              )}
+              ))}
 
               {user ? (
                 <div className="mt-3 space-y-2 border-t border-ink/8 px-1 pt-3 dark:border-white/10">

@@ -11,6 +11,7 @@ export function HotelRoomsSection({
   hotelRating,
   bookingCta,
   size = "default",
+  premiumPlaceholder = false,
 }: {
   rooms: HotelRoom[];
   locale: Locale;
@@ -23,6 +24,8 @@ export function HotelRoomsSection({
    * original compact 2-up grid, kept available for any future secondary
    * use. */
   size?: "default" | "large";
+  /** Presentation mode only — see HotelRoomCard. */
+  premiumPlaceholder?: boolean;
 }) {
   if (rooms.length === 0) return null;
 
@@ -39,6 +42,7 @@ export function HotelRoomsSection({
           hotelRating={hotelRating}
           bookingCta={bookingCta}
           size={size}
+          premiumPlaceholder={premiumPlaceholder}
         />
       ))}
     </div>

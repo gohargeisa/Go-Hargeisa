@@ -3,7 +3,7 @@ import type { Locale } from "@/lib/i18n/config";
 const SITE_NAME = "Go Hargeisa";
 const BRAND_COLOR = "#0B5ED7";
 
-function shell(locale: Locale, bodyHtml: string): string {
+export function shell(locale: Locale, bodyHtml: string): string {
   const dir = locale === "ar" ? "rtl" : "ltr";
   return `<!doctype html>
 <html lang="${locale}" dir="${dir}">

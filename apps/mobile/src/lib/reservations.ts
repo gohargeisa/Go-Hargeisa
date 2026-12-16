@@ -28,13 +28,31 @@ export interface SubmitTableReservationInput {
   notes?: string;
 }
 
-export class ReservationError extends Error {}
+/** Protection codes the database raises as `RESERVATION:<code>` (held migration 20261130000003). */
+export type ReservationErrorCode = "rate_limited" | "phone_invalid" | "date_past" | "time_past" | "invalid_input";
+const RESERVATION_CODES: readonly ReservationErrorCode[] = ["rate_limited", "phone_invalid", "date_past", "time_past", "invalid_input"];
+
+export class ReservationError extends Error {
+  constructor(message: string, readonly code?: ReservationErrorCode) {
+    super(message);
+  }
+}
+
+/** Parses `RESERVATION:<code>` out of a database error message. */
+export function reservationErrorCode(message: string | null | undefined): ReservationErrorCode | undefined {
+  const match = /\bRESERVATION:([a-z_]+)\b/.exec(message ?? "");
+  const code = match?.[1] as ReservationErrorCode | undefined;
+  return code && RESERVATION_CODES.includes(code) ? code : undefined;
+}
+
+/** Today in Hargeisa ("YYYY-MM-DD"): Africa/Mogadishu is a fixed UTC+03:00 with no daylight saving,
+ * so a plain offset is exact and doesn't depend on Intl timezone support in the JS engine. */
+export function hargeisaTodayIso(now: number = Date.now()): string {
+  return new Date(now + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 function isPastDate(iso: string): boolean {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const date = new Date(`${iso}T00:00:00`);
-  return date < today;
+  return iso < hargeisaTodayIso();
 }
 
 export function useSubmitTableReservation() {
@@ -68,7 +86,7 @@ export function useSubmitTableReservation() {
         p_notes: input.notes?.trim() || null,
       });
 
-      if (error) throw new ReservationError(error.message);
+      if (error) throw new ReservationError(error.message, reservationErrorCode(error.message));
       return (data as string | null) ?? "";
     },
   });

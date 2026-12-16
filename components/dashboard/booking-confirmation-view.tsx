@@ -4,13 +4,8 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, BedDouble, CalendarCheck, MapPin, Printer, Users } from "lucide-react";
 import type { Booking } from "@/types";
+import { formatStayDate } from "@/lib/booking/format";
 import type { Locale } from "@/lib/i18n/config";
-
-function formatDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "long", day: "numeric", year: "numeric" });
-}
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
@@ -79,8 +74,8 @@ export function BookingConfirmationView({
         </div>
 
         <div className="mt-6 space-y-0.5">
-          <Row label={t("checkInLabel")} value={formatDate(booking.checkIn)} />
-          <Row label={t("checkOutLabel")} value={formatDate(booking.checkOut)} />
+          <Row label={t("checkInLabel")} value={formatStayDate(booking.checkIn, locale, true)} />
+          <Row label={t("checkOutLabel")} value={formatStayDate(booking.checkOut, locale, true)} />
           <Row
             label={t("bookingsAdultsWord")}
             value={`${booking.adults}${booking.children > 0 ? ` · ${booking.children} ${t("bookingsChildrenWord")}` : ""}`}

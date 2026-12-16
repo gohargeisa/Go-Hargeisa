@@ -16,6 +16,8 @@ import { useSearchOverlay } from "@/components/shared/search-overlay-provider";
 import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { useScrollLock } from "@/lib/hooks/use-scroll-lock";
 import { useAndroidBackHandler } from "@/lib/hooks/use-android-back-handler";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 
 const TYPE_ICON = { hotel: Hotel, restaurant: UtensilsCrossed, cafe: Coffee, attraction: Landmark, city_service: Store } as const;
 
@@ -126,7 +128,7 @@ export function GlobalSearch({ locale, scrolled }: { locale: Locale; scrolled: b
       { key: "restaurant", label: t("groupRestaurants"), items: results.restaurants },
       { key: "cafe", label: t("groupCafes"), items: results.cafes },
       { key: "attraction", label: t("groupAttractions"), items: results.attractions },
-      { key: "city_service", label: t("groupCityServices"), items: results.cityServices },
+      { key: "city_service", label: CITY_SERVICES_PUBLIC_ENABLED ? t("groupCityServices") : homeNavText("partners", locale), items: results.cityServices },
     ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[]
   ).filter((g) => g.items.length > 0);
 
@@ -136,7 +138,7 @@ export function GlobalSearch({ locale, scrolled }: { locale: Locale; scrolled: b
       { key: "restaurant", label: t("popularRestaurants"), items: popular.restaurants },
       { key: "cafe", label: t("popularCafes"), items: popular.cafes },
       { key: "attraction", label: t("popularAttractions"), items: popular.attractions },
-      { key: "city_service", label: t("popularCityServices"), items: popular.cityServices },
+      { key: "city_service", label: CITY_SERVICES_PUBLIC_ENABLED ? t("popularCityServices") : homeNavText("partners", locale), items: popular.cityServices },
     ] satisfies { key: SearchResultItem["type"]; label: string; items: SearchResultItem[] }[]
   ).filter((g) => g.items.length > 0);
 

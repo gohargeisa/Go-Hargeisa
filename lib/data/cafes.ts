@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapCafe, mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { cafes as mockCafes } from "@/lib/mock-data";
 import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
 import type { Cafe } from "@/types";
@@ -72,13 +73,14 @@ async function _getCafeBySlug(slug: string, locale?: string): Promise<Cafe | nul
 
   const { data: reviewRows } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("listing_type", "cafe")
     .eq("listing_id", cafe.id)
     .eq("status", "published")
     .order("created_at", { ascending: false });
 
-  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, r.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
+  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, names.get(r.user_id) ?? "Guest"));
   return mapCafe(cafe, reviews, locale);
 }
 

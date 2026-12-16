@@ -3,6 +3,8 @@ import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { serviceHref } from "@/lib/utils/service-categories";
 import { getServiceCategories } from "@/lib/data/categories";
 import { mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
+import { isHotelSlugExcluded } from "@/lib/config/features";
 import type { Review, PolymorphicListingType } from "@/types";
 
 /** The signed-in visitor's own review for a specific listing, if any — used
@@ -77,7 +79,8 @@ export async function getReviewsForUser(userId: string): Promise<MyReview[]> {
 
   const serviceCategoryMap = new Map((await getServiceCategories()).map((c) => [c.id, c]));
   const lookup = new Map<string, { name: string; slug: string; categorySlug?: string }>();
-  for (const rows of [hotelRows.data ?? [], restaurantRows.data ?? [], cafeRows.data ?? [], attractionRows.data ?? []]) {
+  // Permanently excluded hotels are never named or linked.
+  for (const rows of [(hotelRows.data ?? []).filter((h: { slug: string }) => !isHotelSlugExcluded(h.slug)), restaurantRows.data ?? [], cafeRows.data ?? [], attractionRows.data ?? []]) {
     for (const row of rows) lookup.set(row.id, { name: row.name, slug: row.slug });
   }
   for (const row of serviceRows.data ?? []) {
@@ -121,11 +124,12 @@ export async function getReportedReviewsForModeration(): Promise<ReportedReview[
   const supabase = await createClient();
   const { data: reviews, error } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("is_reported", true)
     .order("created_at", { ascending: false });
 
   if (error || !reviews?.length) return [];
+  const authorNames = await getPublicDisplayNames(supabase, reviews.map((r) => r.user_id));
 
   const idsByType: Record<MyReview["listingType"], string[]> = {
     hotel: [], restaurant: [], cafe: [], attraction: [], service: [],
@@ -142,7 +146,8 @@ export async function getReportedReviewsForModeration(): Promise<ReportedReview[
 
   const serviceCategoryMap = new Map((await getServiceCategories()).map((c) => [c.id, c]));
   const lookup = new Map<string, { name: string; slug: string; categorySlug?: string }>();
-  for (const rows of [hotelRows.data ?? [], restaurantRows.data ?? [], cafeRows.data ?? [], attractionRows.data ?? []]) {
+  // Permanently excluded hotels are never named or linked.
+  for (const rows of [(hotelRows.data ?? []).filter((h: { slug: string }) => !isHotelSlugExcluded(h.slug)), restaurantRows.data ?? [], cafeRows.data ?? [], attractionRows.data ?? []]) {
     for (const row of rows) lookup.set(row.id, { name: row.name, slug: row.slug });
   }
   for (const row of serviceRows.data ?? []) {
@@ -158,7 +163,7 @@ export async function getReportedReviewsForModeration(): Promise<ReportedReview[
         ? serviceHref(found.categorySlug ?? "", found.slug)
         : `/${HREF_SEGMENT[listingType]}/${found.slug}`;
     return {
-      ...mapReview(r, (r as { profiles?: { full_name?: string } }).profiles?.full_name ?? "Guest"),
+      ...mapReview(r, (r.user_id ? authorNames.get(r.user_id) : undefined) ?? "Guest"),
       listingType,
       listingId: r.listing_id,
       listingName: found?.name ?? "Removed listing",

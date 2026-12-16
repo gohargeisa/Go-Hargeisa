@@ -8,7 +8,8 @@ import { createClient } from "@/lib/supabase/server";
 import { CityServiceForm } from "@/components/admin/city-service-form";
 import { getCityServiceCategories, getCategoryById } from "@/lib/data/categories";
 import { getUserDisplayInfo } from "@/lib/actions/claims";
-import { ProductsManager, type ProductManagerRow } from "@/components/business/products-manager";
+import { ProductsManager, type ProductManagerRow, type ProductManagerVariant } from "@/components/business/products-manager";
+import { getManagerVariantsByProduct } from "@/lib/data/product-manager-variants";
 import { DepartmentsManager, type DepartmentManagerRow } from "@/components/business/departments-manager";
 import { DoctorsManager, type DoctorManagerRow } from "@/components/business/doctors-manager";
 import { mapProduct, mapDepartment, mapDoctor } from "@/lib/data/mappers";
@@ -51,6 +52,7 @@ export default async function EditCityServicePage({
   // get the Products manager embedded here, same gating as /business/products.
   const category = await getCategoryById(service.category_id);
   const productRows: ProductManagerRow[] = [];
+  let variantsByProduct: Record<string, ProductManagerVariant[]> = {};
   if (category?.supportsProducts) {
     const { data: productData } = await supabase
       .from("products")
@@ -68,6 +70,8 @@ export default async function EditCityServicePage({
         isHidden: p.isHidden, sortOrder: p.sortOrder,
       });
     }
+    // Shades for the list's per-shade availability toggles (no SKU selected).
+    variantsByProduct = await getManagerVariantsByProduct(supabase, productRows.map((p) => p.id));
   }
 
   // Phase 4 — only Hospitals/Clinics/Dental Clinics (categories.supports_appointments)
@@ -153,6 +157,7 @@ export default async function EditCityServicePage({
           <ProductsManager
             listingId={service.id}
             initialProducts={productRows}
+            variantsByProduct={variantsByProduct}
             revalidatePaths={[`/${locale}/admin/city-services/${service.id}/edit`]}
             locale={locale}
           />

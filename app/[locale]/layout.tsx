@@ -176,7 +176,7 @@ export default async function LocaleLayout({
 
   const currentLocale = locale as Locale;
   const [messages, initialUser, tCommon, siteSettings, categories, weather] = await Promise.all([
-    getMessages(),
+    getMessages({ locale: currentLocale }),
     getHeaderUser(),
     getTranslations({ locale: currentLocale, namespace: "common" }),
     getSiteSettings(),
@@ -185,7 +185,7 @@ export default async function LocaleLayout({
   ]);
 
   return (
-    <NextIntlClientProvider messages={messages}>
+    <NextIntlClientProvider locale={currentLocale} messages={messages}>
       {/* LazyMotion + the `m` component (used everywhere instead of `motion`)
           is framer-motion's own documented pattern for this exact problem:
           `motion.*` always bundles the full drag/layout/3d feature set,

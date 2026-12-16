@@ -8,6 +8,7 @@
 
 # next.js
 /.next/
+/.next-test/
 /out/
 
 # production
@@ -42,3 +43,11 @@ next-env.d.ts
 
 # Ad-hoc screenshot/audit output — reproducible, not source
 /mobile-preview/
+
+# Private showcase photography (third-party copyrighted images for the
+# owner-only presentation mode). Never commit or deploy — see
+# private-assets/README.md.
+/private-assets/
+
+# Local development preview data (official catalogue snapshot, local price/availability edits) — never committed
+/.local-preview/

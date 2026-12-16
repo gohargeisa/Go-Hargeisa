@@ -4,6 +4,7 @@ import { FeaturedPartnersCarousel } from "@/components/home/featured-partners-ca
 import { FeaturedPartnerCard } from "@/components/home/featured-partner-card";
 import type { Locale } from "@/lib/i18n/config";
 import type { FeaturedPartnerShowcaseItem } from "@/lib/data/featured-partner-showcase";
+import { PARTNERS_SECTION_ID } from "@/lib/i18n/home-nav-messages";
 
 /**
  * Homepage "Smart Featured Partners" — data already resolved by the caller
@@ -20,7 +21,9 @@ export async function FeaturedPartnersShowcase({ partners, locale }: { partners:
   const t = await getTranslations({ locale, namespace: "home" });
 
   return (
-    <section className="py-16 md:py-24">
+    // id: target of the header/footer "Partners" link; scroll-mt keeps the heading clear of the
+    // fixed header and the sticky homepage section chips.
+    <section id={PARTNERS_SECTION_ID} className="scroll-mt-36 py-16 md:py-20">
       <div className="container-px mx-auto">
         <Reveal>
           <div className="mx-auto mb-10 max-w-2xl text-center md:mb-14">

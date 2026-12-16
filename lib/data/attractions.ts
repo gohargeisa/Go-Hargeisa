@@ -2,8 +2,10 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapAttraction, mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { attractions as mockAttractions } from "@/lib/mock-data";
 import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
+import { filterHotelsForPresentation } from "@/lib/config/features";
 import type { Attraction } from "@/types";
 
 export async function getAttractions(options?: { q?: string; category?: string }): Promise<Attraction[]> {
@@ -53,13 +55,14 @@ async function _getAttractionBySlug(slug: string): Promise<Attraction | null> {
 
   const { data: reviewRows } = await supabase
     .from("reviews")
-    .select("*, profiles(full_name)")
+    .select("*")
     .eq("listing_type", "attraction")
     .eq("listing_id", attraction.id)
     .eq("status", "published")
     .order("created_at", { ascending: false });
 
-  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, r.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
+  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, names.get(r.user_id) ?? "Guest"));
   return mapAttraction(attraction, reviews);
 }
 
@@ -74,7 +77,7 @@ export async function getNearbyForAttraction(attractionId: string) {
     const attraction = mockAttractions.find((a) => a.id === attractionId);
     return {
       restaurants: mockRestaurants.filter((r) => attraction?.nearbyRestaurantIds.includes(r.id)),
-      hotels: mockHotels.filter((h) => attraction?.nearbyHotelIds.includes(h.id)),
+      hotels: filterHotelsForPresentation(mockHotels.filter((h) => attraction?.nearbyHotelIds.includes(h.id))),
     };
   }
 
@@ -94,7 +97,8 @@ export async function getNearbyForAttraction(attractionId: string) {
 
   return {
     restaurants: (restaurantRows ?? []).map((row) => mapRestaurant(row)),
-    hotels: (hotelRows ?? []).map((row) => mapHotel(row)),
+    // Public surface: only hotels the site may show (never excluded or hidden ones).
+    hotels: filterHotelsForPresentation((hotelRows ?? []).map((row) => mapHotel(row))),
   };
 }
 

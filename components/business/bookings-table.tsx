@@ -1,4 +1,5 @@
 "use client";
+import { formatTime } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -8,13 +9,15 @@ import { WhatsAppIcon } from "@/components/shared/brand-icons";
 import { createBooking, updateBookingStatus, type BookingInput } from "@/lib/actions/business";
 import { toWhatsAppHref } from "@/lib/utils/whatsapp";
 import { ModalShell } from "@/components/shared/modal-shell";
+import { BookingManagePanel } from "@/components/booking/booking-manage-panel";
 import type { Booking, HotelRoom } from "@/types";
 
-const STATUS_OPTIONS: Booking["status"][] = ["pending", "confirmed", "cancelled", "completed"];
+const STATUS_OPTIONS: Booking["status"][] = ["pending", "confirmed", "rejected", "cancelled", "completed"];
 
 const STATUS_STYLES: Record<Booking["status"], string> = {
   pending: "bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
   confirmed: "bg-accent/10 text-accent-700 dark:bg-accent/15 dark:text-accent-400",
+  rejected: "bg-rose-100 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
   cancelled: "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300",
   completed: "bg-secondary/15 text-secondary-700 dark:bg-white/10 dark:text-sand/70",
 };
@@ -41,10 +44,12 @@ export function BookingsTable({
   const [showForm, setShowForm] = useState(false);
   const [viewing, setViewing] = useState<Booking | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   function onStatusChange(booking: Booking, status: Booking["status"]) {
     startTransition(async () => {
-      await updateBookingStatus(booking.id, hotelId, status, [revalidatePath]);
+      const result = await updateBookingStatus(booking.id, hotelId, status, [revalidatePath]);
+      setStatusError(result.ok ? null : result.error ?? null);
       router.refresh();
     });
   }
@@ -69,6 +74,10 @@ export function BookingsTable({
           <Plus size={15} aria-hidden="true" /> {t("addBooking")}
         </button>
       </div>
+
+      {statusError && (
+        <p role="alert" className="mb-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-300">{statusError}</p>
+      )}
 
       {bookings.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-ink/15 p-10 text-center dark:border-white/15">
@@ -136,7 +145,7 @@ export function BookingsTable({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onStatusChange(b, "cancelled")}
+                                onClick={() => onStatusChange(b, "rejected")}
                                 disabled={isPending}
                                 aria-label={t("reject")}
                                 title={t("reject")}
@@ -254,7 +263,12 @@ export function BookingsTable({
       {showForm && (
         <AddBookingModal hotelId={hotelId} rooms={rooms} revalidatePath={revalidatePath} onClose={() => setShowForm(false)} />
       )}
-      {viewing && <BookingDetailModal booking={viewing} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <BookingManagePanel
+          booking={bookings.find((b) => b.id === viewing.id) ?? viewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -273,46 +287,8 @@ function formatDateTime(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const datePart = formatDate(date.toISOString().slice(0, 10));
-  const timePart = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const timePart = formatTime(date, locale, { hour: "numeric", minute: "2-digit" });
   return `${datePart} · ${timePart}`;
-}
-
-function BookingDetailModal({ booking, onClose }: { booking: Booking; onClose: () => void }) {
-  const t = useTranslations("businessDashboard");
-  const locale = useLocale();
-  const nights = nightsBetween(booking.checkIn, booking.checkOut);
-  const rows: [string, string][] = [];
-  if (booking.bookingReference) rows.push([t("reference"), booking.bookingReference]);
-  rows.push(
-    [t("guestName"), booking.guestName],
-    [t("room"), booking.roomName ?? "—"],
-    [t("adults"), String(booking.adults)],
-    [t("children"), String(booking.children)],
-    [t("rooms"), String(booking.roomsCount)],
-    [t("checkIn"), formatDate(booking.checkIn)],
-    [t("checkOut"), formatDate(booking.checkOut)]
-  );
-  if (nights !== null) rows.push([t("nights"), String(nights)]);
-  rows.push([t("status"), t(`bookingStatus_${booking.status}`)]);
-  if (booking.guestPhone) rows.push([t("phone"), booking.guestPhone]);
-  if (booking.guestEmail) rows.push([t("email"), booking.guestEmail]);
-  if (booking.guestCountry) rows.push([t("guestCountry"), booking.guestCountry]);
-  if (booking.paymentStatus) rows.push([t("paymentStatus"), t(`paymentStatus_${booking.paymentStatus}`)]);
-  if (booking.notes) rows.push([t("notes"), booking.notes]);
-  if (booking.createdAt) rows.push([t("createdLabel"), formatDateTime(booking.createdAt, locale)]);
-
-  return (
-    <ModalShell title={t("bookingDetails")} onClose={onClose}>
-      <dl className="space-y-3 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-start justify-between gap-4 border-b border-ink/8 pb-2 dark:border-white/10">
-            <dt className="text-ink/50 dark:text-sand/50">{label}</dt>
-            <dd className="text-end font-medium">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </ModalShell>
-  );
 }
 
 function AddBookingModal({

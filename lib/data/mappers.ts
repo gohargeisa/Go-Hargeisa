@@ -1,4 +1,6 @@
 import type { Database } from "@/types/database";
+// Partner presentation is limited to the approved partners (display only; is_partner in the DB is unchanged).
+import { isApprovedPartner } from "@/lib/config/approved-partners";
 import type { Hotel, HotelRoom, Restaurant, Cafe, Service, Attraction, EventItem, CityService, Article, GalleryImage, Review, BusinessOffer, MediaVideo, Notification, NotificationCategory, NotificationSeverity, Category, Product, ProductVariant, ProductOption, ProductAddon, TaxPolicy, Department, Doctor, Appointment, OpeningHoursGroup, RestaurantMenuItem, TableReservation, ProductOrder, OrderItem, BusinessAccessGrant, BusinessPermissions, TeamPlatformPermissionsGrant, PlatformPermissions, HonoraryMember, OrderableListingType, PurchaseRequest, PurchaseRequestStatusHistoryEntry, EventRequest, EventRequestStatusHistoryEntry } from "@/types";
 
 type HotelRow = Database["public"]["Tables"]["hotels"]["Row"];
@@ -80,14 +82,20 @@ export function mapHotelRoom(row: HotelRoomRow & { room_images?: unknown }): Hot
     images: toGallery(row.room_images),
     description: row.description ?? undefined,
     sizeSqm: row.size_sqm ?? undefined,
-    maxGuests: row.max_guests,
+    maxGuests: row.max_guests ?? 0,
     bedType: row.bed_type ?? undefined,
+    bedCount: row.bed_count ?? undefined,
+    currency: row.currency ?? "USD",
+    amenities: row.amenities ?? [],
+    priceUpdatedAt: row.price_updated_at ?? undefined,
+    verificationStatus: row.verification_status ?? undefined,
     bathrooms: row.bathrooms ?? 1,
     features: row.features ?? [],
     pricePerNight: row.price_per_night != null ? Number(row.price_per_night) : undefined,
     weekendPrice: row.weekend_price != null ? Number(row.weekend_price) : undefined,
     discountPrice: row.discount_price != null ? Number(row.discount_price) : undefined,
     totalRooms: row.total_rooms ?? 1,
+    inventoryManaged: row.inventory_managed ?? false,
     roomType: row.room_type ?? "standard",
     isAvailable: row.is_available ?? true,
   };
@@ -105,18 +113,28 @@ export function mapHotel(
   const name = (locale === "ar" && row.name_ar) || (locale === "so" && row.name_so) || row.name;
   const description =
     (locale === "ar" && row.description_ar) || (locale === "so" && row.description_so) || row.description;
+  const policies =
+    (locale === "ar" && row.policies_ar) || (locale === "so" && row.policies_so) || row.policies || undefined;
+  // Only an unpublished draft can lack coordinates (DB check constraint) —
+  // the fallback keeps `location` well-typed, and `locationUnset` tells
+  // every map/nearby surface not to render it as the hotel's real pin.
+  const locationUnset = row.lat == null || row.lng == null;
   return {
     id: row.id,
     slug: row.slug,
     name,
     shortDescription: row.short_description,
     description,
-    coverImage: row.cover_image,
+    coverImage: row.cover_image ?? "",
     gallery: toGallery(row.gallery),
     videos: toVideos(row.videos),
     documentUrl: row.document_url ?? undefined,
     address: row.address,
-    location: { lat: row.lat, lng: row.lng },
+    location: locationUnset ? { lat: 9.5624, lng: 44.065 } : { lat: row.lat!, lng: row.lng! },
+    locationUnset: locationUnset || undefined,
+    policies,
+    status: row.status,
+    verificationStatus: row.verification_status ?? undefined,
     googleMapsUrl: row.google_maps_url ?? undefined,
     rating: Number(row.rating),
     reviewCount: row.review_count,
@@ -155,7 +173,7 @@ export function mapHotel(
     bookingWhatsapp: row.booking_whatsapp ?? undefined,
     bookingComUrl: row.booking_com_url ?? undefined,
     partnerStatus: row.partner_status,
-    isPartner: row.is_partner,
+    isPartner: Boolean(row.is_partner) && isApprovedPartner("hotels", row.slug),
     hotelType: (row.hotel_type as Hotel["hotelType"]) ?? undefined,
     starRating: row.star_rating ?? undefined,
     numberOfFloors: row.number_of_floors ?? undefined,
@@ -207,7 +225,7 @@ export function mapRestaurant(row: RestaurantRow, reviews: Review[] = []): Resta
     logo: row.logo_url ?? undefined,
     menuPdfUrl: row.menu_pdf_url ?? undefined,
     partnerStatus: row.partner_status,
-    isPartner: row.is_partner,
+    isPartner: Boolean(row.is_partner) && isApprovedPartner("restaurants", row.slug),
     amenitiesV2: row.amenities_v2 ?? [],
     favoriteCount: row.favorite_count ?? 0,
     restaurantType: (row.restaurant_type as Restaurant["restaurantType"]) ?? undefined,
@@ -275,7 +293,7 @@ export function mapCafe(row: CafeRow, reviews: Review[] = [], locale?: string): 
     menuHighlights: menu,
     menuPdfUrl: row.menu_pdf_url ?? undefined,
     partnerStatus: row.partner_status,
-    isPartner: row.is_partner,
+    isPartner: Boolean(row.is_partner) && isApprovedPartner("cafes", row.slug),
     cafeType: (row.cafe_type as Cafe["cafeType"]) ?? undefined,
     seatingCapacity: row.seating_capacity ?? undefined,
     reservable: row.reservable,
@@ -469,6 +487,7 @@ export function mapProductOrder(row: ProductOrderRow & { order_items?: OrderItem
     fulfillmentType: row.fulfillment_type,
     deliveryAddress: row.delivery_address ?? undefined,
     fulfillmentCity: row.fulfillment_city ?? undefined,
+    branchId: row.branch_id ?? undefined,
     preferredDate: row.preferred_date ?? undefined,
     preferredTime: row.preferred_time ?? undefined,
     recipientName: row.recipient_name ?? undefined,
@@ -561,7 +580,7 @@ export function mapService(row: ServiceRow, reviews: Review[] = [], category?: C
     customFields: (row.custom_fields as Record<string, string | number | boolean>) ?? {},
     featured: row.featured,
     logo: row.logo_url ?? undefined,
-    isPartner: row.is_partner,
+    isPartner: Boolean(row.is_partner) && isApprovedPartner("services", row.slug),
     travelAgencyType: (row.travel_agency_type as Service["travelAgencyType"]) ?? undefined,
     flightTicketing: row.flight_ticketing ?? undefined,
     hotelBooking: row.hotel_booking ?? undefined,
@@ -778,7 +797,7 @@ export function mapCityService(
     status: row.status,
     featured: row.featured,
     sortOrder: row.sort_order,
-    isPartner: row.is_partner,
+    isPartner: Boolean(row.is_partner) && isApprovedPartner("city_services", row.slug),
     rating: Number(row.rating),
     reviewCount: row.review_count,
     reviews,

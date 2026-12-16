@@ -53,6 +53,7 @@ export const FLORMAR_VERIFIED_NAMES: Record<string, string> = {
   "33000176": "Flormar Glow Lip Oil",
   "33000179": "Flormar K-Spirit Blur Lip Tint",
   "34000072": "Flormar Breathing Color Nail Enamel",
+  "34000081": "Flormar Nail Enamel",
   "34000082": "Flormar Quick Dry Nail Enamel",
   "34000093": "Flormar Glitter Nail Enamel",
   "34000129": "Flormar Pearly Nail Enamel",

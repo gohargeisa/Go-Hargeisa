@@ -156,7 +156,11 @@
     "errorRequired": "Full name, phone number, date, and time are required.",
     "errorPastDate": "Reservation date can't be in the past.",
     "errorGuestsRequired": "At least 1 guest is required.",
-    "errorGeneric": "Something went wrong. Please try again."
+    "errorGeneric": "Something went wrong. Please try again.",
+    "errorRateLimited": "Too many requests were sent in a short time. Please wait a little and try again.",
+    "errorPhoneInvalid": "Please enter a valid phone number.",
+    "errorPastTime": "That time has already passed. Please choose a later time.",
+    "errorInvalidRequest": "This request could not be accepted. Please check the details and try again."
   },
   "hotels": {
     "title": "Hotels",

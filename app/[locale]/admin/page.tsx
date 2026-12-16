@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { requireOwner } from "@/lib/supabase/guards";
-import { getHotels } from "@/lib/data/hotels";
+import { getHotelsForAdmin } from "@/lib/data/hotels";
 import { getRestaurants } from "@/lib/data/restaurants";
 import { getCafes } from "@/lib/data/cafes";
 import { getAttractions } from "@/lib/data/attractions";
@@ -41,7 +41,7 @@ export default async function OwnerDashboardPage({ params: { locale } }: { param
     partnerOverview, cityCoverage, missionChecklist, ownerViewsSeries, ownerKpis,
     activityLogs,
   ] = await Promise.all([
-    getHotels(),
+    getHotelsForAdmin(),
     getRestaurants(),
     getCafes(),
     getAttractions(),

@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanManageListing } from "@/lib/actions/business";
+import { isLocale } from "@/lib/i18n/config";
+import { orderGuardMessage } from "@/lib/i18n/order-guard-messages";
 import type { OrderableListingType, ProductOrderStatus } from "@/types";
 
 /** What the client actually sends for one selected product option — just
@@ -11,6 +13,14 @@ import type { OrderableListingType, ProductOrderStatus } from "@/types";
  * always resolved server-side from product_options, exactly like variantId
  * is resolved into a name/price and addonIds are resolved into priced
  * add-ons — the client only ever names what it wants, never what it costs. */
+/** Database refusals from the branch triggers → productOrder message keys. */
+const BRANCH_ORDER_ERRORS: [RegExp, string][] = [
+  [/choose the store you are ordering from/i, "errorStoreRequired"],
+  [/store is not accepting orders/i, "errorStoreNotOrderable"],
+  [/(product|shade) in your cart is not available at this store/i, "errorStoreItemsUnavailable"],
+  [/(delivery|pickup) is not available from this store/i, "errorStoreFulfillment"],
+];
+
 export interface CartOrderOptionInput {
   key: string;
   value: string | string[] | boolean | number;
@@ -120,7 +130,15 @@ export async function submitCartOrder(input: CartOrderInput): Promise<CartOrderR
       p_fulfillment_city: input.fulfillmentCity?.trim() || null,
     });
 
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      // Branch rules (20261204000001) and the order protection codes from held migration
+      // 20261130000003 (ORDER:rate_limited, ORDER:phone_invalid) get a translated message;
+      // any other database message is passed through as before.
+      const branchError = BRANCH_ORDER_ERRORS.find(([pattern]) => pattern.test(error.message));
+      if (branchError) return { ok: false, error: t(branchError[1]) };
+      const locale = input.locale && isLocale(input.locale) ? input.locale : "en";
+      return { ok: false, error: orderGuardMessage(error.message, locale) ?? error.message };
+    }
     return { ok: true, orderReference: data ?? "" };
   } catch {
     return { ok: false, error: t("errorGeneric") };

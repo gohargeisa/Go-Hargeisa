@@ -2,7 +2,8 @@ import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { MapPin, ShoppingBag, CalendarCheck } from "lucide-react";
 import { Reveal } from "@/components/home/reveal";
-import { GOOGLE_PLAY_URL } from "@/lib/config/features";
+import { CITY_SERVICES_PUBLIC_ENABLED, GOOGLE_PLAY_URL } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 import type { Locale } from "@/lib/i18n/config";
 
 /**
@@ -70,7 +71,7 @@ export async function AppPromotionSection({ locale }: { locale: Locale }) {
               </h2>
 
               <p className="mx-auto mt-5 max-w-lg text-balance text-base leading-7 text-white/70 lg:mx-0 lg:text-lg">
-                {t("appPromoDescription")}
+                {CITY_SERVICES_PUBLIC_ENABLED ? t("appPromoDescription") : homeNavText("appPromoDescription", locale)}
               </p>
 
               <ul className="mx-auto mt-8 grid max-w-md grid-cols-1 gap-2.5 sm:grid-cols-3 lg:mx-0">

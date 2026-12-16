@@ -6,6 +6,13 @@ import { WhatsAppIcon } from "@/components/shared/brand-icons";
 import type { Locale } from "@/lib/i18n/config";
 import { localeAlternates } from "@/lib/i18n/alternates";
 import { getCityServiceBySlug, getAllCityServiceSlugs, getCityServicesGroupedByCategory } from "@/lib/data/city-services";
+// Local development preview only (no database): see the fixture module for its gate.
+import {
+  getPreviewCategory,
+  getPreviewCityService,
+  getPreviewFlormarProducts,
+  getPreviewFlormarViews,
+} from "@/lib/data/flormar-local-preview-fixture";
 import { getCategoryById } from "@/lib/data/categories";
 import { getProductsForListing, deriveInitialProductsPage } from "@/lib/data/products";
 import { getPublicOffersForListing } from "@/lib/data/offers";
@@ -61,6 +68,9 @@ import { MobileBookingBar } from "@/components/shared/mobile-booking-bar";
 import { FlormarStorefront } from "@/components/flormar/flormar-storefront";
 import { computeFlormarBoundedViews } from "@/lib/utils/flormar-discovery";
 import { getEnabledLoyaltyProgramForListing } from "@/lib/data/loyalty";
+import { getPreviewEnabledLoyaltyProgram } from "@/lib/data/flormar-loyalty-preview-sample";
+import { getCartBranchesForListing } from "@/lib/data/branches";
+import { FLORMAR_BRANCHES } from "@/lib/config/flormar-branches";
 import { programName as loyaltyProgramName } from "@/lib/loyalty/helpers";
 import { LoyaltyEntryCard } from "@/components/loyalty/loyalty-entry-card";
 import { PartnerPartnershipFooter } from "@/components/shared/partner/partner-partnership-footer";
@@ -68,6 +78,7 @@ import { EmaankooStorefront } from "@/components/emaankoo/emaankoo-storefront";
 import { AlHikmaStorefront } from "@/components/al-hikma/al-hikma-storefront";
 import { MamaBabyCareStorefront } from "@/components/mama-baby-care/mama-baby-care-storefront";
 import type { CityService } from "@/types";
+import { CITY_SERVICES_PUBLIC_ENABLED, isPublicCityServiceSlug } from "@/lib/config/features";
 
 // Pinnacle Perfumes & Cosmetics only — a real, published listing whose page
 // is transformed into a premium storefront (hero, brand story, categories,
@@ -168,7 +179,8 @@ function hasTypedDetails(service: CityService, categorySlug: string): boolean {
 
 export async function generateStaticParams() {
   const slugs = await getAllCityServiceSlugs();
-  return slugs.map((slug) => ({ slug }));
+  // Only listings that may be shown publicly (approved partners while the directory is shut down).
+  return slugs.filter((slug) => isPublicCityServiceSlug(slug)).map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({
@@ -176,7 +188,8 @@ export async function generateMetadata({
 }: {
   params: { locale: Locale; slug: string };
 }): Promise<Metadata> {
-  const service = await getCityServiceBySlug(slug, locale);
+  if (!isPublicCityServiceSlug(slug)) return {};
+  const service = getPreviewCityService(slug, locale) ?? (await getCityServiceBySlug(slug, locale));
   if (!service) return {};
   if (service.slug === EMAANKOO_SLUG) {
     // Localized, and deliberately scoped to Emaankoo's GLOBAL SHOPPING &
@@ -228,8 +241,10 @@ export async function generateMetadata({
     // common.titleTemplate) already appends that suffix to every page title,
     // so including it here doubled it to "...| Go Hargeisa | Go Hargeisa" in
     // production (confirmed via curl against the live page).
+    // /ar and /so: the storefront's own translated hero title + eyebrow.
+    const tFlormar = locale === "en" ? null : await getTranslations({ locale, namespace: "flormarPreview" });
     return {
-      title: "Flormar Hargeisa | Beauty & Cosmetics",
+      title: tFlormar ? `${tFlormar("heroTitle")} | ${tFlormar("heroEyebrow")}` : "Flormar Hargeisa | Beauty & Cosmetics",
       description: "Flormar cosmetics and skincare in Hargeisa, Somaliland — browse the collection and order through Go Hargeisa.",
       openGraph: service.image ? { images: [service.image] } : undefined,
       alternates: localeAlternates(locale, `/city-services/${service.slug}`),
@@ -276,7 +291,10 @@ export default async function CityServiceDetailPage({
 }: {
   params: { locale: Locale; slug: string };
 }) {
-  const service = await getCityServiceBySlug(slug, locale);
+  // City Services directory shut down publicly: only approved partners (Flormar) keep their page.
+  // middleware.ts sets the HTTP 404 status; this renders the not-found page. Nothing is deleted.
+  if (!isPublicCityServiceSlug(slug)) notFound();
+  const service = getPreviewCityService(slug, locale) ?? (await getCityServiceBySlug(slug, locale));
   if (!service) notFound();
 
   // None of these 11 depend on each other (category only depends on
@@ -286,7 +304,7 @@ export default async function CityServiceDetailPage({
   // removes 10 round-trips' worth of unnecessary serialized latency from
   // every single page load.
   const [category, t, tNav, td, th, tw, tl, tn, tp, ta, thj] = await Promise.all([
-    getCategoryById(service.categoryId),
+    getPreviewCategory(service.categoryId) ?? getCategoryById(service.categoryId),
     getTranslations("common"),
     getTranslations("nav"),
     getTranslations("detail"),
@@ -326,7 +344,7 @@ export default async function CityServiceDetailPage({
     featureEligible ? isListingFavorited("city_service", service.id) : Promise.resolve(false),
     getNearbyListings({ lat: service.coords.lat, lng: service.coords.lng, excludeType: "city_service", excludeId: service.id }),
     getCityServicesGroupedByCategory(locale),
-    productsEligible ? getProductsForListing(service.id) : Promise.resolve([]),
+    productsEligible ? (getPreviewFlormarProducts(service.id, locale) ?? getProductsForListing(service.id)) : Promise.resolve([]),
     appointmentsEligible ? getDoctorsForListing(service.id) : Promise.resolve([]),
     appointmentsEligible ? getDepartmentsForListing(service.id) : Promise.resolve([]),
     getPublicOffersForListing("city_service", service.id),
@@ -436,7 +454,7 @@ export default async function CityServiceDetailPage({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
         <Breadcrumbs
           items={[
-            { label: tNav("cityServices"), href: `/${locale}/city-services` },
+            ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
             { label: service.name, href: `/${locale}/city-services/${service.slug}` },
           ]}
         />
@@ -471,12 +489,18 @@ export default async function CityServiceDetailPage({
     // Loyalty entry — rendered only when Flormar's program is enabled (it is;
     // every other partner returns null here). Public client, no per-user
     // read, so this stays cacheable with the rest of the page.
-    const loyaltyProgram = await getEnabledLoyaltyProgramForListing("city_service", service.id);
+    // Local preview only: the sample program (same rows as the activation migration) so the Rewards
+    // pill renders where the published page renders it; null in every deployed environment.
+    const loyaltyProgram = getPreviewEnabledLoyaltyProgram(service.id) ?? (await getEnabledLoyaltyProgramForListing("city_service", service.id));
     // Every whole-catalog-derived view FlormarStorefront needs, computed
     // here from the SAME full `products` fetch above — no second Supabase
     // query. See computeFlormarBoundedViews' own doc comment for why this
     // is what actually fixes the page's measured ~1.2MB payload.
-    const flormarViews = computeFlormarBoundedViews(products, locale);
+    const flormarViews = getPreviewFlormarViews(service.id, locale) ?? computeFlormarBoundedViews(products, locale);
+    // Checkout "Choose Your Store": the business's branches (status, pickup/
+    // delivery, per-branch availability). Before the branches migration is
+    // applied this returns the original static city list unchanged.
+    const cartBranches = await getCartBranchesForListing("city_service", service.id, FLORMAR_BRANCHES);
     return (
       <PartnerThemeScope theme={partnerTheme}>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
@@ -491,6 +515,7 @@ export default async function CityServiceDetailPage({
           campaignProductsByCampaignId={flormarViews.campaignProductsByCampaignId}
           initialDiscoveryProducts={flormarViews.initialDiscoveryProducts}
           discoveryTotal={flormarViews.discoveryTotal}
+          branches={cartBranches}
           loyaltySlot={
             loyaltyProgram ? (
               <LoyaltyEntryCard
@@ -532,7 +557,7 @@ export default async function CityServiceDetailPage({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
         <Breadcrumbs
           items={[
-            { label: tNav("cityServices"), href: `/${locale}/city-services` },
+            ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
             { label: service.name, href: `/${locale}/city-services/${service.slug}` },
           ]}
         />
@@ -565,7 +590,7 @@ export default async function CityServiceDetailPage({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
         <Breadcrumbs
           items={[
-            { label: tNav("cityServices"), href: `/${locale}/city-services` },
+            ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
             { label: service.name, href: `/${locale}/city-services/${service.slug}` },
           ]}
         />
@@ -599,7 +624,7 @@ export default async function CityServiceDetailPage({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
         <Breadcrumbs
           items={[
-            { label: tNav("cityServices"), href: `/${locale}/city-services` },
+            ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
             { label: service.name, href: `/${locale}/city-services/${service.slug}` },
           ]}
         />
@@ -630,7 +655,7 @@ export default async function CityServiceDetailPage({
 
       <Breadcrumbs
         items={[
-          { label: tNav("cityServices"), href: `/${locale}/city-services` },
+          ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ label: tNav("cityServices"), href: `/${locale}/city-services` }] : []),
           { label: service.name, href: `/${locale}/city-services/${service.slug}` },
         ]}
       />

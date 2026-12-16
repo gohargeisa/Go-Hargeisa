@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getProductsPageForListing, type ProductSortKey } from "@/lib/data/products";
 import type { OrderableListingType, ProductGender } from "@/types";
+import { getPreviewProductsPage } from "@/lib/data/restaurant-menu-preview-fixture";
+import { getPreviewFlormarProductsPage } from "@/lib/data/flormar-local-preview-fixture";
 
 const LISTING_TYPES: OrderableListingType[] = ["city_service", "service", "cafe", "restaurant"];
 const GENDERS: ProductGender[] = ["men", "women", "unisex", "kids"];
@@ -46,6 +48,12 @@ export async function GET(request: NextRequest) {
 
   const sortParam = params.get("sort");
   const sort = sortParam && SORT_KEYS.includes(sortParam as ProductSortKey) ? (sortParam as ProductSortKey) : "featured";
+
+  // Local development preview only (never with Supabase configured or on Vercel) — see the fixture.
+  const previewPage =
+    getPreviewProductsPage(listingId, { limit, offset, category, nameQuery }) ??
+    getPreviewFlormarProductsPage(listingId, { limit, offset, category, gender, nameQuery, sort });
+  if (previewPage) return NextResponse.json(previewPage);
 
   const page = await getProductsPageForListing(listingId, listingType, {
     limit,

@@ -1,3 +1,4 @@
+import { dateFormatter } from "@/lib/i18n/format-date";
 import { useTranslations } from "next-intl";
 import { Ticket } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
@@ -18,7 +19,7 @@ export function ActiveRedemptions({
   const issued = redemptions.filter((r) => r.status === "issued");
   if (issued.length === 0) return null;
 
-  const dateFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+  const dateFmt = dateFormatter(locale, { day: "numeric", month: "short" });
 
   return (
     <section aria-labelledby="loyalty-ready-heading">

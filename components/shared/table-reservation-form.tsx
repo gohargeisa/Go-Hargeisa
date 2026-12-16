@@ -1,15 +1,22 @@
 "use client";
+import { formatNumber } from "@/lib/i18n/format-number";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle2, Loader2, Minus, Plus, Users } from "lucide-react";
 import { submitTableReservation } from "@/lib/actions/reservations";
+import { hargeisaTodayIso } from "@/lib/utils/hargeisa-date";
 
 const inputClass =
   "w-full rounded-xl border border-ink/12 bg-transparent px-3.5 py-2.5 text-sm outline-none focus:border-primary dark:border-white/15";
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/** Random request key. crypto.randomUUID only exists in secure contexts (not plain-http LAN
+ * testing), so fall back to getRandomValues, which is available everywhere. */
+function newRequestKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Mirrors the server-side cap in submit_table_reservation() — a fixed
@@ -55,7 +62,7 @@ function GuestStepper({
           aria-live="polite"
           className="min-w-[2.5rem] text-center text-lg font-bold tabular-nums text-ink dark:text-white"
         >
-          {value.toLocaleString(locale)}
+          {formatNumber(value, locale)}
         </span>
         <button
           type="button"
@@ -103,6 +110,9 @@ export function TableReservationForm({
   const [sent, setSent] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // One idempotency key per distinct request: a retry or double submit of the SAME details reuses
+  // it (the server returns the existing reference), while any edit gets a fresh key.
+  const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -117,6 +127,14 @@ export function TableReservationForm({
       return;
     }
 
+    const fingerprint = JSON.stringify([
+      listingType, listingId, customerName.trim(), customerPhone.trim(), reservationDate, reservationTime, guestsCount, notes.trim(),
+    ]);
+    if (requestKey.current?.fingerprint !== fingerprint) {
+      requestKey.current = { fingerprint, key: newRequestKey() };
+    }
+    const idempotencyKey = requestKey.current.key;
+
     startTransition(async () => {
       const result = await submitTableReservation({
         listingType,
@@ -128,6 +146,7 @@ export function TableReservationForm({
         guestsCount,
         notes: notes || undefined,
         locale,
+        idempotencyKey,
       });
 
       if (!result.ok) {
@@ -203,7 +222,7 @@ export function TableReservationForm({
           <input
             required
             type="date"
-            min={todayIso()}
+            min={hargeisaTodayIso()}
             value={reservationDate}
             onChange={(e) => setReservationDate(e.target.value)}
             className={inputClass}

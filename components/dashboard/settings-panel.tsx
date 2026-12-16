@@ -1,4 +1,5 @@
 "use client";
+import { dateFormatter } from "@/lib/i18n/format-date";
 
 import { useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -32,7 +33,7 @@ export function SettingsPanel({
   const t = useTranslations("dashboard");
   const { toast, showToast, dismiss } = useToast();
 
-  const memberSinceLabel = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(
+  const memberSinceLabel = dateFormatter(locale, { year: "numeric", month: "long" }).format(
     new Date(memberSince)
   );
 

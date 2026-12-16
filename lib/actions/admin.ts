@@ -3,10 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getTranslations } from "next-intl/server";
+import { locales } from "@/lib/i18n/config";
+import { checkHotelDeletion } from "@/lib/admin/hotel-deletion-guard";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { logActivity } from "./activity";
 import { upgradeToBusinessOwner } from "./claims";
 import { hasAnyBusinessGrantPermission } from "@/lib/data/access-control";
 import { validatePartnerListing } from "@/lib/validation/partner-quality";
+import {
+  validateHotelForPublish,
+  HOTEL_PUBLISH_COLUMNS,
+  ROOM_PUBLISH_COLUMNS,
+  type HotelPublishInput,
+  type HotelRoomPublishInput,
+} from "@/lib/validation/hotel-publish";
 
 const ALLOWED_TABLES = ["hotels", "restaurants", "cafes", "services", "attractions", "events", "articles"] as const;
 export type AllowedTable = (typeof ALLOWED_TABLES)[number];
@@ -58,6 +69,27 @@ const BUSINESS_OWNER_TABLES = new Set<AllowedTable>(["hotels", "restaurants", "c
 // placeholder text. Draft/archived transitions are never gated — this only
 // stops NEW problems from going live, never touches what's already published.
 const QUALITY_GATED_TABLES = new Set<AllowedTable>(["hotels", "restaurants", "cafes"]);
+
+/**
+ * Hotel publish gate (lib/validation/hotel-publish.ts) run against the
+ * hotel's SAVED row merged with any pending, not-yet-written changes, plus
+ * its saved rooms. Returns a ready-to-show error string, or null when the
+ * hotel may be published.
+ */
+async function hotelPublishBlocker(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  hotelId: string,
+  pending: Record<string, unknown> = {}
+): Promise<string | null> {
+  const [{ data: row }, { data: rooms }] = await Promise.all([
+    supabase.from("hotels").select(HOTEL_PUBLISH_COLUMNS).eq("id", hotelId).single(),
+    supabase.from("hotel_rooms" as never).select(ROOM_PUBLISH_COLUMNS).eq("hotel_id", hotelId),
+  ]);
+  if (!row) return "Can't publish yet: hotel not found.";
+  const merged = { ...(row as Record<string, unknown>), ...pending } as unknown as HotelPublishInput;
+  const { errors } = validateHotelForPublish(merged, (rooms ?? []) as unknown as HotelRoomPublishInput[]);
+  return errors.length > 0 ? `Can't publish yet: ${errors.map((e) => e.message).join(" ")}` : null;
+}
 
 async function assertOwner() {
   const supabase = await createClient();
@@ -135,9 +167,25 @@ export async function deleteListing(
   let data: { id: string } | null = null;
 
   switch (table) {
-    case "hotels":
+    case "hotels": {
+      // Never delete a hotel that has bookings: the database would cascade the
+      // delete to every booking and its history. Archive it instead.
+      // Counted with the service role, which sees EVERY booking regardless of
+      // RLS (a count limited by the caller's view could wrongly read 0). Falls
+      // back to the owner's session, whose policy also sees every booking.
+      const countClient = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+      const check = await checkHotelDeletion(countClient as never, id);
+      if (!check.allowed) {
+        const locale = (locales as readonly string[]).includes(revalidate.split("/")[1] ?? "") ? revalidate.split("/")[1] : "en";
+        const t = await getTranslations({ locale, namespace: "listings" });
+        return {
+          ok: false,
+          error: check.reason === "has_bookings" ? t("deleteHotelHasBookings", { count: check.bookings }) : t("deleteHotelCheckFailed"),
+        };
+      }
       ({ data, error } = await supabase.from("hotels").delete().eq("id", id).select("id").single());
       break;
+    }
     case "restaurants":
       ({ data, error } = await supabase.from("restaurants").delete().eq("id", id).select("id").single());
       break;
@@ -189,7 +237,10 @@ export async function toggleListingVisibility(
 
   const supabase = await assertOwner();
 
-  if (nextStatus === "published" && QUALITY_GATED_TABLES.has(table)) {
+  if (nextStatus === "published" && table === "hotels") {
+    const blocker = await hotelPublishBlocker(supabase, id);
+    if (blocker) return { ok: false, error: blocker };
+  } else if (nextStatus === "published" && QUALITY_GATED_TABLES.has(table)) {
     const { data: row } = await supabase
       .from(table)
       .select("name, description, phone, cover_image, gallery, lat, lng")
@@ -303,9 +354,14 @@ export async function createRecord(
 
   const supabase = await assertOwner();
 
+  // Hotels are always created as drafts: a hotel can't pass its publish
+  // gate before it has rooms, and rooms can only be added once the hotel
+  // exists (edit page). Publishing happens afterwards from the edit form or
+  // the list's status menu, both of which run hotelPublishBlocker. Every
+  // other table keeps its existing publish-on-create behaviour.
   const payload = {
     ...data,
-    status: "published",
+    status: table === "hotels" ? "draft" : "published",
   };
 
   // .insert() alone doesn't error just because RLS silently rejected the
@@ -392,7 +448,26 @@ export async function updateRecord(
   // an arbitrary payload, so the actual authorization boundary has to be
   // here, not just in the UI.
   const { featured: _ignoredFeatured, ...restData } = data;
-  const sanitizedData = role === "owner" ? data : restData;
+  let sanitizedData: Record<string, unknown> = role === "owner" ? data : restData;
+
+  // Hotels: publication status is the platform owner's call too (same
+  // reasoning as `featured`), and moving a hotel to 'published' through
+  // the edit form runs the same completeness gate as the list's status menu.
+  if (table === "hotels" && "status" in sanitizedData) {
+    if (role !== "owner") {
+      const { status: _ignoredStatus, ...withoutStatus } = sanitizedData;
+      sanitizedData = withoutStatus;
+    } else {
+      const nextStatus = sanitizedData.status;
+      if (nextStatus !== "draft" && nextStatus !== "published" && nextStatus !== "archived") {
+        return { ok: false, error: "Invalid status." };
+      }
+      if (nextStatus === "published") {
+        const blocker = await hotelPublishBlocker(supabase, id, sanitizedData);
+        if (blocker) return { ok: false, error: blocker };
+      }
+    }
+  }
 
   const payload = TABLES_WITH_UPDATED_AT.has(table)
     ? {

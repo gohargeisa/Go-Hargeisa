@@ -9,11 +9,12 @@ import { getAllCityServiceSlugs } from "@/lib/data/city-services";
 import { getAllArticleSlugs } from "@/lib/data/articles";
 import { getDestinations } from "@/lib/data/destinations";
 import {
-  HOTELS_PRESENTATION_MODE,
-  PRESENTATION_HOTEL_SLUG,
+  isHotelSlugPublic,
   RESTAURANTS_PUBLIC_ENABLED,
   CAFES_PUBLIC_ENABLED,
   SUPERMARKET_ENABLED,
+  CITY_SERVICES_PUBLIC_ENABLED,
+  isPublicCityServiceSlug,
 } from "@/lib/config/features";
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://gohargeisa.com";
@@ -21,11 +22,13 @@ const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://gohargeisa.com";
 const staticRoutes = [
   "",
   "explore",
+  "partners",
   "hotels",
   "restaurants",
   "cafes",
   "attractions",
-  "city-services",
+  // City Services directory shut down publicly (lib/config/features.ts) — its index answers 404.
+  ...(CITY_SERVICES_PUBLIC_ENABLED ? ["city-services"] : []),
   "city-map",
   "shopping",
   "events",
@@ -64,9 +67,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Hotel presentation mode + temporarily-hidden restaurants/cafes
   // (lib/config/features.ts) — don't list URLs the public site won't show.
-  const hotelSlugs = HOTELS_PRESENTATION_MODE
-    ? hotelSlugsRaw.filter((s) => s === PRESENTATION_HOTEL_SLUG)
-    : hotelSlugsRaw;
+  const hotelSlugs = hotelSlugsRaw.filter((s) => isHotelSlugPublic(s));
   const restaurantSlugs = RESTAURANTS_PUBLIC_ENABLED ? restaurantSlugsRaw : [];
   const cafeSlugs = CAFES_PUBLIC_ENABLED ? cafeSlugsRaw : [];
 
@@ -87,7 +88,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const slug of cafeSlugs) entries.push(url(`${locale}/cafes/${slug}`));
     for (const slug of attractionSlugs) entries.push(url(`${locale}/attractions/${slug}`));
     for (const slug of eventSlugs) entries.push(url(`${locale}/events/${slug}`));
-    for (const slug of cityServiceSlugs) entries.push(url(`${locale}/city-services/${slug}`));
+    // Only listing pages that are public (approved partners while the directory is shut down).
+    for (const slug of cityServiceSlugs.filter((s) => isPublicCityServiceSlug(s))) entries.push(url(`${locale}/city-services/${slug}`));
     for (const slug of articleSlugs) entries.push(url(`${locale}/blog/${slug}`));
     for (const destination of destinations) entries.push(url(`${locale}/explore/${destination.slug}`));
   }

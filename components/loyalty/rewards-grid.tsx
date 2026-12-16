@@ -1,4 +1,5 @@
 "use client";
+import { formatNumber } from "@/lib/i18n/format-number";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
@@ -30,6 +31,9 @@ interface RewardsGridProps {
   usedByReward: Record<string, number>;
   accentColor: string | null;
   pathToRevalidate: string;
+  /** Development-only sample preview: when set, confirming shows this message instead of
+   * calling the server (no real redemption is attempted). Absent on every real page. */
+  previewNotice?: string;
 }
 
 export function RewardsGrid({
@@ -42,6 +46,7 @@ export function RewardsGrid({
   usedByReward,
   accentColor,
   pathToRevalidate,
+  previewNotice,
 }: RewardsGridProps) {
   const t = useTranslations("loyalty");
   const router = useRouter();
@@ -93,6 +98,10 @@ export function RewardsGrid({
   function confirmRedeem() {
     if (!active) return;
     setError(null);
+    if (previewNotice) {
+      setError(previewNotice);
+      return;
+    }
     startTransition(async () => {
       const res = await redeemLoyaltyRewardAction(active.id, locale, clientRef, pathToRevalidate);
       if (res.ok) {
@@ -142,7 +151,7 @@ export function RewardsGrid({
                 </span>
                 <span className="mt-auto flex items-center gap-1.5 pt-1.5">
                   <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary-700 dark:text-primary-300">
-                    {t("pointsAmount", { points: reward.pointsRequired.toLocaleString(locale) })}
+                    {t("pointsAmount", { points: formatNumber(reward.pointsRequired, locale) })}
                   </span>
                   {locked && avail.reason === "tier" && requiredTier && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink/45 dark:text-sand/45">
@@ -154,7 +163,7 @@ export function RewardsGrid({
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink/45 dark:text-sand/45">
                       <Lock size={11} aria-hidden="true" />
                       {t("needMorePoints", {
-                        points: (reward.pointsRequired - currentPoints).toLocaleString(locale),
+                        points: formatNumber(reward.pointsRequired - currentPoints, locale),
                       })}
                     </span>
                   )}
@@ -226,13 +235,13 @@ export function RewardsGrid({
                   <div className="flex justify-between">
                     <dt className="text-ink/55 dark:text-sand/55">{t("costLabel")}</dt>
                     <dd className="font-semibold">
-                      {t("pointsAmount", { points: active.pointsRequired.toLocaleString(locale) })}
+                      {t("pointsAmount", { points: formatNumber(active.pointsRequired, locale) })}
                     </dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-ink/55 dark:text-sand/55">{t("balanceAfter")}</dt>
                     <dd className="font-semibold tabular-nums">
-                      {Math.max(0, currentPoints - active.pointsRequired).toLocaleString(locale)}
+                      {formatNumber(Math.max(0, currentPoints - active.pointsRequired), locale)}
                     </dd>
                   </div>
                 </dl>

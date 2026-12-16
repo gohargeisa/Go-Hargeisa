@@ -9,6 +9,8 @@ import { Search, MapPin } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { useSearchOverlay } from "@/components/shared/search-overlay-provider";
 import { HeroBackground } from "@/components/home/hero-background";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 22 },
@@ -21,6 +23,8 @@ const fadeUp = {
 
 export function Hero({ locale }: { locale: Locale }) {
   const t = useTranslations("hero");
+  // City Services is hidden from the public site: the placeholder no longer suggests searching "services".
+  const searchPlaceholder = CITY_SERVICES_PUBLIC_ENABLED ? t("searchPlaceholder") : homeNavText("heroSearchPlaceholder", locale);
   const reduceMotion = useReducedMotion();
   const searchInputId = useId();
 
@@ -41,74 +45,52 @@ export function Hero({ locale }: { locale: Locale }) {
   const initial = reduceMotion ? "show" : "hidden";
 
   return (
-    <section className="relative flex min-h-[720px] h-auto items-start overflow-hidden pb-12 md:h-screen md:max-h-[980px] md:pb-0 md:items-center lg:h-auto lg:min-h-screen lg:max-h-none">
+    // Unified homepage (phase 2): a compact hero (~60% of the old full-screen height) so the
+    // section chips and the content start within the first screen. Same background, copy keys and
+    // search behaviour as before; only the secondary badge/subtitle lines were dropped.
+    <section className="relative flex min-h-[500px] items-center overflow-hidden pb-14 sm:min-h-[540px] md:min-h-[560px] lg:min-h-[600px] lg:pb-16">
       <HeroBackground reduceMotion={!!reduceMotion} priority />
 
-      {/* pt- on mobile/sm accounts for env(safe-area-inset-top) explicitly —
-          the fixed SiteHeader is h-20 (80px) PLUS that same safe-area inset
-          (components/layout/site-header.tsx), so a flat rem value alone
-          under-reserves space on notched phones and the header ends up
-          overlapping the badge/heading. md/lg switch to items-center within
-          a tall section, so a flat value is fine there. */}
-      <div className="container-px relative z-10 mx-auto flex w-full flex-col items-center pt-[calc(env(safe-area-inset-top)+6rem)] text-center text-white sm:pt-[calc(env(safe-area-inset-top)+7rem)] md:pt-16 lg:min-w-0 lg:pt-24 lg:pb-8">
+      {/* pt- accounts for the fixed SiteHeader (h-20 = 80px) PLUS env(safe-area-inset-top), so the
+          header never overlaps the heading on notched phones. */}
+      <div className="container-px relative z-10 mx-auto flex w-full flex-col items-center pt-[calc(env(safe-area-inset-top)+6.5rem)] text-center text-white md:pt-[calc(env(safe-area-inset-top)+7rem)] lg:min-w-0">
         <m.span
           custom={0}
           initial={initial}
           animate="show"
           variants={fadeUp}
-          className="inline-flex items-center gap-2 rounded-full border border-primary-300/50 bg-gradient-to-r from-primary-500/25 via-white/10 to-primary-500/25 px-4 py-1.5 text-xs font-bold tracking-wide text-white shadow-[0_8px_24px_rgba(245,158,11,0.25)] backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.03] hover:shadow-[0_12px_32px_rgba(245,158,11,0.35)]"
-        >
-          <span aria-hidden="true">🥇</span>
-          {t("premiumBadge")}
-        </m.span>
-
-        <m.span
-          custom={1}
-          initial={initial}
-          animate="show"
-          variants={fadeUp}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] backdrop-blur-md"
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] backdrop-blur-md"
         >
           <MapPin size={13} aria-hidden="true" />
           {t("eyebrow")}
         </m.span>
 
         <m.h1
-          custom={2}
+          custom={1}
           initial={initial}
           animate="show"
           variants={fadeUp}
-          className="mt-6 max-w-3xl text-balance font-display text-4xl font-semibold leading-[1.08] sm:text-5xl md:text-6xl lg:text-[5.25rem] lg:leading-[1.03] lg:break-words"
+          className="mt-5 max-w-3xl text-balance font-display text-4xl font-semibold leading-[1.08] sm:text-5xl md:text-6xl lg:text-[4.25rem] lg:leading-[1.04] lg:break-words"
         >
           {t("title")}
         </m.h1>
 
         <m.p
-          custom={3}
+          custom={2}
           initial={initial}
           animate="show"
           variants={fadeUp}
-          className="mt-4 max-w-2xl text-balance font-display text-lg font-semibold text-white/95 sm:text-xl md:text-2xl lg:mt-3"
+          className="mt-3 max-w-2xl text-balance font-display text-lg font-semibold text-white/95 sm:text-xl md:text-2xl"
         >
           {t("positioning")}
         </m.p>
 
-        <m.p
-          custom={4}
-          initial={initial}
-          animate="show"
-          variants={fadeUp}
-          className="mt-4 max-w-xl text-balance text-base text-white/85 md:text-lg lg:mt-3"
-        >
-          {t("subtitle")}
-        </m.p>
-
         <m.div
-          custom={5}
+          custom={3}
           initial={initial}
           animate="show"
           variants={fadeUp}
-          className="glass mt-8 w-full max-w-2xl rounded-2xl p-2 shadow-[0_20px_60px_rgba(0,0,0,0.25)] ring-1 ring-white/15 backdrop-saturate-150 sm:mt-9 md:rounded-full lg:mt-4"
+          className="glass mt-8 w-full max-w-2xl rounded-2xl p-2 shadow-[0_20px_60px_rgba(0,0,0,0.25)] ring-1 ring-white/15 backdrop-saturate-150 md:rounded-full"
         >
           {/* Mobile/tablet: tapping opens the full-screen native search
               takeover (components/shared/global-search.tsx) instead of this
@@ -120,7 +102,7 @@ export function Hero({ locale }: { locale: Locale }) {
             className="flex w-full items-center gap-2.5 rounded-full bg-white/95 px-5 py-3.5 text-start transition-transform active:scale-[0.98] dark:bg-ink/70 lg:hidden"
           >
             <Search size={19} aria-hidden="true" className="shrink-0 text-ink/50 dark:text-sand/50" />
-            <span className="min-w-0 truncate text-[15px] text-ink/45 dark:text-sand/45">{t("searchPlaceholder")}</span>
+            <span className="min-w-0 truncate text-[15px] text-ink/45 dark:text-sand/45">{searchPlaceholder}</span>
           </button>
 
           {/* Desktop: existing category-scoped inline search stays as-is —
@@ -135,13 +117,13 @@ export function Hero({ locale }: { locale: Locale }) {
               />
 
               <label htmlFor={searchInputId} className="sr-only">
-                {t("searchPlaceholder")}
+                {searchPlaceholder}
               </label>
               <input
                 id={searchInputId}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("searchPlaceholder")}
+                placeholder={searchPlaceholder}
                 className="w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-ink/45 dark:text-sand dark:placeholder:text-sand/45"
               />
             </div>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { isPublicCityServiceSlug } from "@/lib/config/features";
 import { getTranslations } from "next-intl/server";
 import { ShoppingCart, MapPin, Phone as PhoneIcon, ShoppingBag } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
@@ -54,6 +55,7 @@ export async function generateMetadata({
 }: {
   params: { locale: Locale; slug: string };
 }): Promise<Metadata> {
+  if (!isPublicCityServiceSlug(slug)) return {};
   const service = await getCityServiceBySlug(slug, locale);
   if (!service) return {};
   return {
@@ -69,6 +71,9 @@ export default async function SupermarketDetailPage({
 }: {
   params: { locale: Locale; slug: string };
 }) {
+  // A supermarket page is a City Services listing: shut down publicly with the directory
+  // (approved partners excepted; middleware.ts sets the 404 status).
+  if (!isPublicCityServiceSlug(slug)) notFound();
   const service = await getCityServiceBySlug(slug, locale);
   if (!service) notFound();
 

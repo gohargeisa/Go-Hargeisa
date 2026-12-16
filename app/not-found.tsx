@@ -1,21 +1,41 @@
+import { headers } from "next/headers";
 import { Compass } from "lucide-react";
 import { AnimatedBackground } from "@/components/shared/animated-background";
 import { PrimaryButton, SecondaryButton } from "@/components/shared/buttons";
+import { HtmlLangSync } from "@/components/shared/html-lang-sync";
+import { defaultLocale, isLocale, localeConfig, type Locale } from "@/lib/i18n/config";
+import enMessages from "../messages/en.json";
+import arMessages from "../messages/ar.json";
+import soMessages from "../messages/so.json";
+
+const MESSAGES = { en: enMessages, ar: arMessages, so: soMessages } as const;
 
 /**
  * Root-level fallback — app/[locale]/not-found.tsx only ever renders for a
  * `notFound()` call from *within* a matched [locale] route (e.g. a hotel
  * slug that doesn't exist). A URL that doesn't match any route pattern at
- * all (a typo'd path, a broken external link, no/garbage locale prefix)
- * never enters the [locale] segment in the first place, so without this
- * file Next.js falls back to its bare, unbranded default 404 — no header,
- * no footer, no way back into the site. This can't know the visitor's
- * intended locale (there's no NextIntlClientProvider out here), so it
- * defaults to English rather than guessing.
+ * all (a typo'd path, a broken external link) never enters the [locale]
+ * segment, so without this file Next.js falls back to its bare, unbranded
+ * default 404. Rendering this file keeps the genuine HTTP 404 status (a
+ * [locale] catch-all page would stream it as a 200 behind loading.tsx).
+ *
+ * The visitor's language comes from the X-NEXT-INTL-LOCALE request header
+ * that next-intl's middleware sets for every /en, /ar and /so URL, so an
+ * Arabic visitor gets Arabic text, RTL layout and links back into /ar.
+ * English is used only when no locale is known (e.g. /some-file.xyz).
  */
 export default function RootNotFound() {
+  const requested = headers().get("X-NEXT-INTL-LOCALE") ?? "";
+  const locale: Locale = isLocale(requested) ? requested : defaultLocale;
+  const { errors: t, nav } = MESSAGES[locale];
+
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-cream dark:bg-ink">
+    <div
+      lang={locale}
+      dir={localeConfig[locale].dir}
+      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-cream font-body dark:bg-ink"
+    >
+      <HtmlLangSync locale={locale} title={`${t.notFoundTitle} | Go Hargeisa`} />
       <AnimatedBackground variant="light" />
 
       <div className="container-px relative mx-auto flex justify-center">
@@ -25,25 +45,23 @@ export default function RootNotFound() {
           </span>
 
           <h1 className="mt-6 font-display text-3xl font-semibold text-ink dark:text-sand sm:text-4xl">
-            Page not found
+            {t.notFoundTitle}
           </h1>
-          <p className="mt-3 max-w-sm text-ink/60 dark:text-sand/60">
-            The page you're looking for doesn't exist or may have moved.
-          </p>
+          <p className="mt-3 max-w-sm text-ink/60 dark:text-sand/60">{t.notFoundDescription}</p>
 
-          <PrimaryButton href="/en" size="lg" className="mt-8">
-            Back to homepage
+          <PrimaryButton href={`/${locale}`} size="lg" className="mt-8">
+            {t.backToHomepage}
           </PrimaryButton>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-            <SecondaryButton href="/en/hotels" size="sm">
-              Hotels
+            <SecondaryButton href={`/${locale}/hotels`} size="sm">
+              {nav.hotels}
             </SecondaryButton>
-            <SecondaryButton href="/en/explore" size="sm">
-              Explore
+            <SecondaryButton href={`/${locale}/explore`} size="sm">
+              {nav.explore}
             </SecondaryButton>
-            <SecondaryButton href="/en/contact" size="sm">
-              Contact
+            <SecondaryButton href={`/${locale}/contact`} size="sm">
+              {nav.contact}
             </SecondaryButton>
           </div>
         </div>

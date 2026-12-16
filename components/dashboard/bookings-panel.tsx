@@ -4,37 +4,34 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { formatStayDate } from "@/lib/booking/format";
+import { isGuestCancellationOpen } from "@/lib/booking/cancellation";
 import { BedDouble, CalendarCheck, Loader2, Printer, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cancelMyBooking } from "@/lib/actions/bookings";
 import type { Booking } from "@/types";
 import type { Locale } from "@/lib/i18n/config";
 
-const CANCELLATION_WINDOW_HOURS = 24;
-
 function isCancellable(b: Booking): boolean {
   if (b.status !== "pending" && b.status !== "confirmed") return false;
-  const hoursUntilCheckIn = (new Date(`${b.checkIn}T00:00:00`).getTime() - Date.now()) / 3_600_000;
-  return hoursUntilCheckIn > CANCELLATION_WINDOW_HOURS;
+  // Same rule (Hargeisa time) as the server action and the database trigger.
+  return isGuestCancellationOpen(b.checkIn);
 }
 
-const STATUS_FILTERS: (Booking["status"] | "all")[] = ["all", "pending", "confirmed", "cancelled", "completed"];
+const STATUS_FILTERS: (Booking["status"] | "all")[] = ["all", "pending", "confirmed", "rejected", "cancelled", "completed"];
 
 const STATUS_STYLES: Record<Booking["status"], string> = {
   pending: "bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
   confirmed: "bg-accent/10 text-accent-700 dark:bg-accent/15 dark:text-accent-400",
+  rejected: "bg-rose-100 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
   cancelled: "bg-red-100 text-red-700 dark:bg-red-400/15 dark:text-red-300",
   completed: "bg-secondary/15 text-secondary-700 dark:bg-white/10 dark:text-sand/70",
 };
 
-function formatDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
 
 export function BookingsPanel({ locale, bookings }: { locale: Locale; bookings: Booking[] }) {
   const t = useTranslations("dashboard");
+  const tr = useTranslations("bookingRequest");
   const router = useRouter();
   const [filter, setFilter] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -109,12 +106,11 @@ export function BookingsPanel({ locale, bookings }: { locale: Locale; bookings: 
 
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink/60 dark:text-sand/60">
                 <span>
-                  {formatDate(b.checkIn)} → {formatDate(b.checkOut)}
+                  {formatStayDate(b.checkIn, locale)} → {formatStayDate(b.checkOut, locale)}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Users size={12} aria-hidden="true" />
-                  {b.adults} {t("bookingsAdultsWord")}
-                  {b.children > 0 ? ` · ${b.children} ${t("bookingsChildrenWord")}` : ""}
+                  {tr("guestsSummary", { adults: b.adults, children: b.children })}
                 </span>
               </div>
 

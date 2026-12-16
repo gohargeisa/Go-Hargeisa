@@ -35,6 +35,7 @@ function PremiumRestaurantCardBase({
   restaurantId,
   locale,
   initiallyFavorited = false,
+  compactLayout = false,
   website,
   phone,
 }: {
@@ -51,12 +52,14 @@ function PremiumRestaurantCardBase({
   restaurantId?: string;
   locale?: string;
   initiallyFavorited?: boolean;
+  /** Homepage 4-column grid: tighter padding, smaller title/image and buttons. Default layout unchanged. */
+  compactLayout?: boolean;
   website?: string;
   phone?: string;
 }) {
   const t = useTranslations("listings");
   const tc = useTranslations("common");
-  const { loaded, imgRef, onLoad } = useImageLoaded();
+  const { loaded, failed, imgRef, onLoad, onError } = useImageLoaded();
 
   const visibleCuisines = cuisine.slice(0, MAX_VISIBLE_CUISINES);
   const extraCuisineCount = cuisine.length - visibleCuisines.length;
@@ -65,8 +68,8 @@ function PremiumRestaurantCardBase({
   return (
     <AnimatedCard className="group flex h-full w-full min-w-[288px] flex-col overflow-hidden rounded-xl3 border border-ink/8 bg-white shadow-soft transition-shadow duration-300 ease-premium hover:border-primary/25 hover:shadow-card dark:border-white/10 dark:bg-white/[0.04]">
       {/* Image */}
-      <div className="relative h-64 shrink-0 overflow-hidden rounded-t-xl3 sm:h-[17rem]">
-        {hasRealImage ? (
+      <div className={`relative shrink-0 overflow-hidden rounded-t-xl3 ${compactLayout ? "h-56" : "h-64 sm:h-[17rem]"}`}>
+        {hasRealImage && !failed ? (
           <>
             {!loaded && (
               <div className="skeleton absolute inset-0" aria-hidden="true" />
@@ -79,6 +82,7 @@ function PremiumRestaurantCardBase({
                 fill
                 sizes="(max-width: 767px) 88vw, (max-width: 1024px) 45vw, 340px"
                 onLoad={onLoad}
+                onError={onError}
                 className={`object-cover transition-transform duration-500 ease-premium group-hover:scale-105 ${
                   loaded ? "opacity-100" : "opacity-0"
                 }`}
@@ -127,17 +131,20 @@ function PremiumRestaurantCardBase({
       </div>
 
       {/* Body */}
-      <div className="flex flex-1 flex-col gap-5 p-6 sm:p-7">
+      <div className={`flex flex-1 flex-col ${compactLayout ? "gap-4 p-5" : "gap-5 p-6 sm:p-7"}`}>
         <div>
           <Link href={href}>
-            <h3 className="line-clamp-1 font-display text-2xl font-extrabold tracking-tight text-ink transition-colors group-hover:text-primary dark:text-white">
+            <h3 className={`line-clamp-1 font-display ${compactLayout ? "text-xl" : "text-2xl"} font-extrabold tracking-tight text-ink transition-colors group-hover:text-primary dark:text-white`}>
               {name}
             </h3>
           </Link>
-          <p className="mt-2 flex items-center gap-1.5 text-sm text-ink/60 dark:text-sand/60">
-            <MapPin size={15} className="shrink-0 text-primary" aria-hidden="true" />
-            <span className="line-clamp-1 leading-none">{address}</span>
-          </p>
+          {/* No pin and empty line when a listing has no verified address. */}
+          {address.trim() && (
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-ink/60 dark:text-sand/60">
+              <MapPin size={15} className="shrink-0 text-primary" aria-hidden="true" />
+              <span className="line-clamp-1 leading-none">{address}</span>
+            </p>
+          )}
         </div>
 
         {visibleCuisines.length > 0 && (
@@ -170,23 +177,23 @@ function PremiumRestaurantCardBase({
           )}
 
           <div className={`grid gap-3 ${reservable ? "grid-cols-2" : "grid-cols-1"}`}>
-            <SecondaryButton href={href} size="lg" compact>
+            <SecondaryButton href={href} size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
               {t("viewDetails")}
             </SecondaryButton>
 
             {reservable &&
               (website ? (
-                <PrimaryButton href={website} external size="lg" compact>
+                <PrimaryButton href={website} external size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
                   {tc("reserveTable")}
                   <ArrowUpRight size={14} aria-hidden="true" />
                   <span className="sr-only">{t("opensInNewTab")}</span>
                 </PrimaryButton>
               ) : phone ? (
-                <PrimaryButton href={`tel:${phone}`} size="lg" compact>
+                <PrimaryButton href={`tel:${phone}`} size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
                   {tc("reserveTable")}
                 </PrimaryButton>
               ) : (
-                <PrimaryButton href={href} size="lg" compact>
+                <PrimaryButton href={href} size={compactLayout ? "sm" : "lg"} compact className={compactLayout ? "whitespace-nowrap" : ""}>
                   {tc("reserveTable")}
                 </PrimaryButton>
               ))}

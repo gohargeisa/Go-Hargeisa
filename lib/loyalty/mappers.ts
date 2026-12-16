@@ -108,6 +108,7 @@ export function mapLoyaltyTransaction(r: Row): LoyaltyTransaction {
     referenceId: strOrNull(r.reference_id),
     description: strOrNull(r.description),
     createdAt: str(r.created_at),
+    branchId: strOrNull(r.branch_id),
   };
 }
 

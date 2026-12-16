@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
-import { Check, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { Check, Eye, Loader2 } from "lucide-react";
 import { ImageUploader } from "@/components/shared/image-uploader";
 import { GalleryManager } from "@/components/admin/gallery-manager-lazy";
 import { VideoUploader } from "@/components/shared/video-uploader-lazy";
@@ -19,7 +20,17 @@ import { createRecord, updateRecord } from "@/lib/actions/admin";
 import { useUnsavedChangesWarning } from "@/lib/hooks/use-unsaved-changes-warning";
 import { HOTEL_TYPE_ORDER, hotelTypeLabel, starRatingLabel, STAR_RATING_OPTIONS, type HotelType } from "@/lib/config/hotel-attributes";
 import type { Locale } from "@/lib/i18n/config";
-import type { GalleryImage, MediaVideo, HotelBookingMode, HotelExternalBookingOption, OpeningHoursGroup } from "@/types";
+import type { GalleryImage, MediaVideo, HotelBookingMode, HotelExternalBookingOption, OpeningHoursGroup, VerificationStatus } from "@/types";
+
+const VERIFICATION_STATUSES: VerificationStatus[] = ["unverified", "needs_verification", "verified"];
+
+/** Storage folder per hotel, so every file a hotel owns sits under one
+ * prefix: listing-images/hotels/<slug>/{cover,logo,gallery,videos,documents,rooms}.
+ * Falls back to the legacy flat folders until a slug is entered. */
+function hotelFolder(slug: string, sub: string, legacy: string): string {
+  const clean = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+  return clean ? `hotels/${clean}/${sub}` : legacy;
+}
 
 const EXTERNAL_BOOKING_OPTIONS: HotelExternalBookingOption[] = ["website", "booking_com", "whatsapp", "custom_url"];
 
@@ -71,6 +82,15 @@ export interface HotelFormInput {
   starRating: number | "";
   numberOfFloors: number | "";
   yearEstablished: number | "";
+  status: "draft" | "published" | "archived";
+  policies: string;
+  policiesAr: string;
+  policiesSo: string;
+  verificationStatus: VerificationStatus;
+  verificationNotes: string;
+  dataSources: string[];
+  /** yyyy-mm-dd, or "" */
+  lastVerifiedAt: string;
 }
 
 const AMENITY_SUGGESTIONS = [
@@ -158,6 +178,14 @@ export function HotelForm({
     starRating: initial?.starRating ?? "",
     numberOfFloors: initial?.numberOfFloors ?? "",
     yearEstablished: initial?.yearEstablished ?? "",
+    status: initial?.status ?? "draft",
+    policies: initial?.policies ?? "",
+    policiesAr: initial?.policiesAr ?? "",
+    policiesSo: initial?.policiesSo ?? "",
+    verificationStatus: initial?.verificationStatus ?? "unverified",
+    verificationNotes: initial?.verificationNotes ?? "",
+    dataSources: initial?.dataSources ?? [],
+    lastVerifiedAt: initial?.lastVerifiedAt ?? "",
   });
   const [owner, setOwner] = useState<AssignedOwner | null>(initialOwner);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +201,9 @@ export function HotelForm({
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!form.coverImage) {
+    // Drafts may be saved incomplete (no photo yet) — only publishing needs
+    // a cover image, and the server-side publish gate re-checks everything.
+    if (form.status === "published" && !form.coverImage) {
       setError(t("uploadCoverImageError"));
       return;
     }
@@ -189,7 +219,7 @@ export function HotelForm({
       name: form.name,
       short_description: form.shortDescription,
       description: form.description,
-      cover_image: form.coverImage,
+      cover_image: form.coverImage || null,
       logo_url: form.logo || null,
       gallery: form.gallery,
       videos: form.videos,
@@ -232,6 +262,16 @@ export function HotelForm({
       star_rating: form.starRating || null,
       number_of_floors: form.numberOfFloors || null,
       year_established: form.yearEstablished || null,
+      policies: form.policies.trim() || null,
+      policies_ar: form.policiesAr.trim() || null,
+      policies_so: form.policiesSo.trim() || null,
+      verification_status: form.verificationStatus,
+      verification_notes: form.verificationNotes.trim() || null,
+      data_sources: form.dataSources,
+      last_verified_at: form.lastVerifiedAt ? new Date(`${form.lastVerifiedAt}T00:00:00Z`).toISOString() : null,
+      // Owner-only and edit-only: new hotels are always created as drafts
+      // (createRecord), and updateRecord strips this for non-owners.
+      ...(mode === "edit" && canFeature ? { status: form.status } : {}),
     };
     const revalidatePaths = [`/${locale}/admin/hotels`, `/${locale}/hotels`, `/${locale}`];
     const redirectTo = `/${locale}/admin/hotels`;
@@ -250,12 +290,12 @@ export function HotelForm({
     <div className="max-w-2xl space-y-10">
       <form onSubmit={onSubmit} className="space-y-6">
         <div className="grid gap-6 sm:grid-cols-2">
-          <ImageUploader folder="hotels" value={form.coverImage} onChange={(url) => update("coverImage", url)} label="Cover image" />
-          <ImageUploader folder="hotels/logos" value={form.logo} onChange={(url) => update("logo", url)} label="Hotel logo" rounded="rounded-full" />
+          <ImageUploader folder={hotelFolder(form.slug, "cover", "hotels")} value={form.coverImage} onChange={(url) => update("coverImage", url)} label="Cover image" />
+          <ImageUploader folder={hotelFolder(form.slug, "logo", "hotels/logos")} value={form.logo} onChange={(url) => update("logo", url)} label="Hotel logo" rounded="rounded-full" />
         </div>
 
         <GalleryManager
-          folder="hotels/gallery"
+          folder={hotelFolder(form.slug, "gallery", "hotels/gallery")}
           value={form.gallery}
           onChange={(v) => update("gallery", v)}
           categories={HOTEL_GALLERY_CATEGORIES}
@@ -266,7 +306,7 @@ export function HotelForm({
         />
 
         <VideoUploader
-          folder="hotels/videos"
+          folder={hotelFolder(form.slug, "videos", "hotels/videos")}
           value={form.videos}
           onChange={(v) => update("videos", v)}
           label={t("videosLabel")}
@@ -282,7 +322,7 @@ export function HotelForm({
         />
 
         <PdfUploader
-          folder="hotels"
+          folder={hotelFolder(form.slug, "documents", "hotels")}
           value={form.documentUrl}
           onChange={(url) => update("documentUrl", url)}
           label="Hotel information PDF (optional)"
@@ -517,6 +557,45 @@ export function HotelForm({
           permanentlyClosedLabel={t("permanentlyClosedLabel")}
         />
 
+        <div className="space-y-3 rounded-2xl border border-ink/8 p-4 dark:border-white/10">
+          <p className="font-semibold">{t("hotelPoliciesLabel")}</p>
+          <Field label="English">
+            <textarea rows={3} value={form.policies} onChange={(e) => update("policies", e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="العربية">
+            <textarea rows={3} dir="rtl" value={form.policiesAr} onChange={(e) => update("policiesAr", e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Soomaali">
+            <textarea rows={3} value={form.policiesSo} onChange={(e) => update("policiesSo", e.target.value)} className={inputClass} />
+          </Field>
+        </div>
+
+        <div className="space-y-3 rounded-2xl border border-ink/8 p-4 dark:border-white/10">
+          <p className="font-semibold">{t("verificationSectionLabel")}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("verificationStatusLabel")}>
+              <select
+                value={form.verificationStatus}
+                onChange={(e) => update("verificationStatus", e.target.value as VerificationStatus)}
+                className={inputClass}
+              >
+                {VERIFICATION_STATUSES.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`verification_${v}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("lastVerifiedLabel")}>
+              <input type="date" value={form.lastVerifiedAt} onChange={(e) => update("lastVerifiedAt", e.target.value)} className={inputClass} />
+            </Field>
+          </div>
+          <Field label={t("verificationNotesLabel")}>
+            <textarea rows={4} value={form.verificationNotes} onChange={(e) => update("verificationNotes", e.target.value)} className={inputClass} />
+          </Field>
+          <TagInput label={t("dataSourcesLabel")} values={form.dataSources} onChange={(v) => update("dataSources", v)} placeholder="https://…" />
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="On-site restaurant" hint="Optional — links to an existing restaurant listing">
             <select value={form.restaurantId} onChange={(e) => update("restaurantId", e.target.value)} className={inputClass}>
@@ -568,16 +647,41 @@ export function HotelForm({
           <FeaturedPartnerPromoEditor listingType="hotel" listingId={hotelId} />
         )}
 
+        {canFeature && mode === "edit" && (
+          <Field label={t("hotelStatusLabel")} hint={t("hotelStatusHint")}>
+            <select
+              value={form.status}
+              onChange={(e) => update("status", e.target.value as HotelFormInput["status"])}
+              className={inputClass}
+            >
+              <option value="draft">{t("statusDraft")}</option>
+              <option value="published">{t("statusPublished")}</option>
+              <option value="archived">Archived</option>
+            </select>
+          </Field>
+        )}
+
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={isPending}
           className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-700 transition-colors disabled:opacity-70"
         >
           {isPending && <Loader2 size={14} className="animate-spin" />}
-          {mode === "create" ? t("publishHotel") : t("saveChanges")}
+          {mode === "create" || form.status === "draft" ? t("saveDraft") : t("saveChanges")}
         </button>
+        {mode === "edit" && hotelId && (
+          <Link
+            href={`/${locale}/admin/hotels/${hotelId}/preview`}
+            target="_blank"
+            className="inline-flex items-center gap-2 rounded-full border border-ink/15 px-5 py-3 text-sm font-semibold transition-colors hover:border-primary hover:text-primary dark:border-white/20"
+          >
+            <Eye size={14} aria-hidden="true" /> {t("previewHotel")}
+          </Link>
+        )}
+        </div>
       </form>
 
       {mode === "edit" && hotelId && (
@@ -585,7 +689,8 @@ export function HotelForm({
           hotelId={hotelId}
           locale={locale}
           initialRooms={initialRooms}
-          revalidatePaths={[`/${locale}/hotels/${form.slug}`, `/${locale}/admin/hotels/${hotelId}/edit`]}
+          storageFolder={hotelFolder(form.slug, "rooms", "hotel-rooms")}
+          revalidatePaths={[`/${locale}/hotels/${form.slug}`, `/${locale}/admin/hotels/${hotelId}/edit`, `/${locale}/admin/hotels/${hotelId}/preview`]}
         />
       )}
     </div>

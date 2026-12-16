@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { ImageWithFallback } from "@/components/shared/image-with-fallback";
 import { getTranslations } from "next-intl/server";
 import { CalendarCheck, ChevronDown, Star, UtensilsCrossed } from "lucide-react";
 import { TableReservationButton } from "@/components/shared/table-reservation-button";
@@ -43,13 +44,18 @@ export async function VillageHero({
       <div className="container-px relative mx-auto w-full max-w-3xl pb-20 pt-28 text-center sm:pb-24">
         {restaurant.logo && (
           <span className="mx-auto mb-7 flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-white shadow-lg ring-1 ring-white/20 sm:h-24 sm:w-24">
-            <Image
+            <ImageWithFallback
               src={restaurant.logo}
               alt={`${restaurant.name} logo`}
               width={96}
               height={96}
               className="h-full w-full object-cover"
               priority
+              fallback={
+                <span className="font-display text-3xl font-bold text-primary" aria-hidden="true">
+                  {restaurant.name.charAt(0)}
+                </span>
+              }
             />
           </span>
         )}

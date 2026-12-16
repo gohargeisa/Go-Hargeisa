@@ -3,6 +3,8 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { SOCIAL_ICON } from "@/lib/config/social-links";
 import { BRAND_LOGO } from "@/lib/config/brand";
+import { CITY_SERVICES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { homeNavText } from "@/lib/i18n/home-nav-messages";
 import type { Locale } from "@/lib/i18n/config";
 
 export function SiteFooter({
@@ -32,23 +34,27 @@ export function SiteFooter({
   const t = useTranslations("footer");
   const nav = useTranslations("nav");
 
-  const exploreLinks = [
-    ["hotels", "hotels"],
-    ["restaurants", "restaurants"],
-    ["cafes", "cafes"],
-  ] as const;
+  // Unified homepage (2026-11-30): the header no longer links each section, so the footer keeps the
+  // section pages reachable (and linked for search engines) alongside the homepage Partners section.
+  const exploreLinks: FooterLink[] = [
+    { key: "partners", label: homeNavText("partners", locale), href: `/${locale}/partners` },
+    { key: "restaurants", label: nav("restaurants"), href: `/${locale}/restaurants` },
+    { key: "cafes", label: nav("cafes"), href: `/${locale}/cafes` },
+    { key: "hotels", label: nav("hotels"), href: `/${locale}/hotels` },
+    ...(CITY_SERVICES_PUBLIC_ENABLED ? [{ key: "services", label: nav("services"), href: `/${locale}/city-services` }] : []),
+  ];
 
-  const companyLinks = [
-    ["about", "about"],
-    ["blog", "blog"],
-    ["contact", "contact"],
-    ["listYourBusiness", "join"],
-  ] as const;
+  const companyLinks: FooterLink[] = [
+    { key: "about", label: nav("about"), href: `/${locale}/about` },
+    { key: "blog", label: nav("blog"), href: `/${locale}/blog` },
+    { key: "contact", label: nav("contact"), href: `/${locale}/contact` },
+    { key: "listYourBusiness", label: nav("listYourBusiness"), href: `/${locale}/join` },
+  ];
 
-  const supportLinks = [
-    ["travelGuide", "travel-guide"],
-    ["transportation", "transportation"],
-  ] as const;
+  const supportLinks: FooterLink[] = [
+    { key: "travelGuide", label: nav("travelGuide"), href: `/${locale}/travel-guide` },
+    { key: "transportation", label: nav("transportation"), href: `/${locale}/transportation` },
+  ];
 
   const socialLinks = [
     {
@@ -107,9 +113,9 @@ export function SiteFooter({
           </div>
         </div>
 
-        <FooterCol title={t("explore")} links={exploreLinks} locale={locale} nav={nav} />
-        <FooterCol title={t("company")} links={companyLinks} locale={locale} nav={nav} />
-        <FooterCol title={t("support")} links={supportLinks} locale={locale} nav={nav} />
+        <FooterCol title={t("explore")} links={exploreLinks} />
+        <FooterCol title={t("company")} links={companyLinks} />
+        <FooterCol title={t("support")} links={supportLinks} />
       </div>
 
       <div className="border-t border-ink/10 dark:border-white/10">
@@ -139,17 +145,13 @@ export function SiteFooter({
   );
 }
 
-function FooterCol({
-  title,
-  links,
-  locale,
-  nav,
-}: {
-  title: string;
-  links: readonly (readonly [string, string])[];
-  locale: Locale;
-  nav: ReturnType<typeof useTranslations>;
-}) {
+interface FooterLink {
+  key: string;
+  label: string;
+  href: string;
+}
+
+function FooterCol({ title, links }: { title: string; links: readonly FooterLink[] }) {
   return (
     <div>
       {/* Not a heading — the footer is rendered on every page with a
@@ -159,13 +161,13 @@ function FooterCol({
           without needing a heading role. */}
       <p className="font-display text-sm font-bold uppercase tracking-[0.1em] text-ink/80 dark:text-sand/80">{title}</p>
       <ul className="mt-5 space-y-3">
-        {links.map(([key, href]) => (
+        {links.map(({ key, label, href }) => (
           <li key={key}>
             <Link
-              href={`/${locale}/${href}`}
+              href={href}
               className="text-sm text-ink/60 transition-all duration-300 ease-premium hover:translate-x-1 hover:text-primary dark:text-sand/60"
             >
-              {nav(key)}
+              {label}
             </Link>
           </li>
         ))}

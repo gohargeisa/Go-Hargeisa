@@ -37,6 +37,11 @@ import {
   Baby,
   ShieldCheck,
   Video,
+  Plane,
+  ConciergeBell,
+  WashingMachine,
+  PartyPopper,
+  Clock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -96,6 +101,12 @@ export const AMENITY_CODES = [
   "baby_changing_room",
   "security",
   "cctv",
+  // Hotel facilities added with the 2026-11 hotels integration.
+  "airport_shuttle",
+  "room_service",
+  "laundry",
+  "event_hall",
+  "reception_24h",
 ] as const;
 
 export type AmenityCode = (typeof AMENITY_CODES)[number];
@@ -139,6 +150,11 @@ export const AMENITY_ICON: Record<AmenityCode, LucideIcon> = {
   baby_changing_room: Baby,
   security: ShieldCheck,
   cctv: Video,
+  airport_shuttle: Plane,
+  room_service: ConciergeBell,
+  laundry: WashingMachine,
+  event_hall: PartyPopper,
+  reception_24h: Clock,
 };
 
 /** Listing types that participate in the unified amenities system. */
@@ -179,6 +195,11 @@ export const AMENITIES_BY_LISTING_TYPE: Record<AmenitiesListingType, AmenityCode
     "baby_changing_room",
     "security",
     "cctv",
+    "airport_shuttle",
+    "room_service",
+    "laundry",
+    "event_hall",
+    "reception_24h",
   ],
   restaurant: [
     "wifi",

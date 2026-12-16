@@ -20,9 +20,8 @@ import { HotelNavTabs, type HotelNavTab } from "@/components/shared/hotel-nav-ta
 import { BusinessPhotoGallery } from "@/components/shared/business-photo-gallery";
 import { RestaurantMenuSection } from "@/components/shared/restaurant-menu-section";
 import { getProductsForListing, deriveInitialProductsPage } from "@/lib/data/products";
-import { ProductsSection } from "@/components/shared/products-section";
-import { VillageMenuOrderSection } from "@/components/restaurants/village-menu-order-section";
 import { TextFirstMenuSection } from "@/components/shared/text-first-menu-section";
+import { getPreviewMenuProducts, getPreviewRestaurant } from "@/lib/data/restaurant-menu-preview-fixture";
 import { RESTAURANT_GALLERY_CATEGORIES } from "@/lib/utils/gallery-categories";
 import { RestaurantBookingCard } from "@/components/shared/restaurant-booking-card";
 import { TableReservationButton } from "@/components/shared/table-reservation-button";
@@ -90,7 +89,9 @@ export async function generateMetadata({
 }: {
   params: { locale: Locale; slug: string };
 }): Promise<Metadata> {
-  const r = await getRestaurantBySlug(slug);
+  // Same source as the page below: the local development preview fixture first (null whenever
+  // Supabase is configured or on Vercel), so the local preview gets the partner's own title too.
+  const r = getPreviewRestaurant(slug) ?? (await getRestaurantBySlug(slug));
   if (!r) return {};
   if (r.slug === VILLAGE_HARGEISA_SLUG) {
     const tv = await getTranslations({ locale, namespace: "theVillage" });
@@ -106,7 +107,9 @@ export async function generateMetadata({
     return {
       // metaTitle already ends in "| Go Hargeisa" per spec — `absolute` skips
       // the root layout's title.template so it doesn't get appended twice.
-      title: { absolute: te("metaTitle") },
+      // metaTitle is the same English string in every locale; /ar and /so use
+      // the page's own translated hero eyebrow instead (existing strings only).
+      title: { absolute: locale === "en" ? te("metaTitle") : `${r.name} | ${te("heroEyebrow")} | Go Hargeisa` },
       description: te("metaDescription"),
       keywords: [
         "Excellence Café Hargeisa",
@@ -145,7 +148,10 @@ export default async function RestaurantDetailPage({
 }: {
   params: { locale: Locale; slug: string };
 }) {
-  const restaurant = await getRestaurantBySlug(slug);
+  // Local development preview only (lib/data/restaurant-menu-preview-fixture.ts) — never when
+  // Supabase is configured or on Vercel; otherwise the normal data path below is unchanged.
+  const previewMenuProducts = getPreviewMenuProducts(slug);
+  const restaurant = getPreviewRestaurant(slug) ?? (await getRestaurantBySlug(slug));
   if (!restaurant) notFound();
   const t = await getTranslations("common");
   const tNav = await getTranslations("nav");
@@ -161,7 +167,11 @@ export default async function RestaurantDetailPage({
     getMyReviewForListing("restaurant", restaurant.id),
     isListingFavorited("restaurant", restaurant.id),
     getNearbyListings({ lat: restaurant.location.lat, lng: restaurant.location.lng, excludeType: "restaurant", excludeId: restaurant.id }),
-    restaurant.catalogOrderingEnabled ? getProductsForListing(restaurant.id, "restaurant") : Promise.resolve([]),
+    previewMenuProducts
+      ? Promise.resolve(previewMenuProducts)
+      : restaurant.catalogOrderingEnabled
+        ? getProductsForListing(restaurant.id, "restaurant")
+        : Promise.resolve([]),
   ]);
   const showProducts = Boolean(restaurant.catalogOrderingEnabled) && restaurantProducts.length > 0;
   const whatsappFallback = (siteSettings as { whatsapp_number?: string } | null)?.whatsapp_number ?? undefined;
@@ -238,10 +248,9 @@ export default async function RestaurantDetailPage({
   const showUnifiedVillageMenu = isVillageHargeisa && showProducts;
   const showLegacyMenuSection = !showUnifiedVillageMenu && (restaurant.menuHighlights.length > 0 || restaurant.menuPdfUrl);
   const showLegacyShopSection = !showUnifiedVillageMenu && showProducts;
-  // First page only, for whichever of TextFirstMenuSection/ProductsSection/
-  // VillageMenuOrderSection actually renders below — see
+  // First page only, for the TextFirstMenuSection rendered below — see
   // deriveInitialProductsPage's own doc comment.
-  const { initialProducts: menuInitialProducts, initialTotal: menuInitialTotal, facets: menuFacets } = deriveInitialProductsPage(
+  const { initialProducts: menuInitialProducts, initialTotal: menuInitialTotal } = deriveInitialProductsPage(
     restaurantProducts,
     48
   );
@@ -426,38 +435,23 @@ export default async function RestaurantDetailPage({
                 <h2 id="menu-heading" className="mb-5 font-display text-2xl font-semibold">
                   {td("menuAndOrderOnline")}
                 </h2>
-                {restaurant.menuDisplayStyle === "text_first" ? (
-                  <TextFirstMenuSection
-                    initialProducts={menuInitialProducts}
-                    initialTotal={menuInitialTotal}
-                    storeName={restaurant.name}
-                    business={{
-                      listingType: "restaurant",
-                      listingId: restaurant.id,
-                      businessName: restaurant.name,
-                      deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
-                      addons: [],
-                      whatsapp: restaurant.whatsapp,
-                    }}
-                    locale={locale}
-                  />
-                ) : (
-                  <VillageMenuOrderSection
-                    initialProducts={menuInitialProducts}
-                    initialTotal={menuInitialTotal}
-                    facets={menuFacets}
-                    storeName={restaurant.name}
-                    business={{
-                      listingType: "restaurant",
-                      listingId: restaurant.id,
-                      businessName: restaurant.name,
-                      deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
-                      addons: [],
-                      whatsapp: restaurant.whatsapp,
-                    }}
-                    locale={locale}
-                  />
-                )}
+                {/* Restaurant menus are text-only (no dish photos) for every restaurant — see
+                    lib/utils/restaurant-menu.ts. The image grid is no longer used for restaurants. */}
+                <TextFirstMenuSection
+                  initialProducts={menuInitialProducts}
+                  initialTotal={menuInitialTotal}
+                  storeName={restaurant.name}
+                  business={{
+                    listingType: "restaurant",
+                    listingId: restaurant.id,
+                    businessName: restaurant.name,
+                    deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
+                    addons: [],
+                    whatsapp: restaurant.whatsapp,
+                  }}
+                  locale={locale}
+                  restaurantLayout
+                />
               </section>
             </Reveal>
           )}
@@ -478,6 +472,7 @@ export default async function RestaurantDetailPage({
                 </div>
                 {restaurant.menuHighlights.length > 0 ? (
                   <RestaurantMenuSection
+                    showImages={false}
                     items={restaurant.menuHighlights}
                     allCategoriesLabel={td("menuAllCategoriesLabel")}
                     featuredLabel={td("menuFeaturedLabel")}
@@ -495,46 +490,23 @@ export default async function RestaurantDetailPage({
                 <h2 id="shop-heading" className="mb-5 font-display text-2xl font-semibold">
                   {td("orderOnline")}
                 </h2>
-                {/* Opt-in text-first menu (menu_display_style column) — same
-                    switch the cafes/[slug] page already applies to any cafe,
-                    now honored for any restaurant too (previously wired only
-                    inside the Village-only unified-menu block above). A
-                    restaurant whose catalog is name/price/description with no
-                    photography reads far better as an editorial, category-
-                    navigated list than a grid; the image grid stays the
-                    default for every restaurant that hasn't opted in. */}
-                {restaurant.menuDisplayStyle === "text_first" ? (
-                  <TextFirstMenuSection
-                    initialProducts={menuInitialProducts}
-                    initialTotal={menuInitialTotal}
-                    storeName={restaurant.name}
-                    business={{
-                      listingType: "restaurant",
-                      listingId: restaurant.id,
-                      businessName: restaurant.name,
-                      deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
-                      addons: [],
-                      whatsapp: restaurant.whatsapp,
-                    }}
-                    locale={locale}
-                  />
-                ) : (
-                  <ProductsSection
-                    initialProducts={menuInitialProducts}
-                    initialTotal={menuInitialTotal}
-                    facets={menuFacets}
-                    storeName={restaurant.name}
-                    business={{
-                      listingType: "restaurant",
-                      listingId: restaurant.id,
-                      businessName: restaurant.name,
-                      deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
-                      addons: [],
-                      whatsapp: restaurant.whatsapp,
-                    }}
-                    locale={locale}
-                  />
-                )}
+                {/* Restaurant menus are text-only (no dish photos) for every restaurant — see
+                    lib/utils/restaurant-menu.ts. The image grid is no longer used for restaurants. */}
+                <TextFirstMenuSection
+                  initialProducts={menuInitialProducts}
+                  initialTotal={menuInitialTotal}
+                  storeName={restaurant.name}
+                  business={{
+                    listingType: "restaurant",
+                    listingId: restaurant.id,
+                    businessName: restaurant.name,
+                    deliveryEnabled: Boolean(restaurant.productsDeliveryEnabled),
+                    addons: [],
+                    whatsapp: restaurant.whatsapp,
+                  }}
+                  locale={locale}
+                  restaurantLayout
+                />
               </section>
             </Reveal>
           )}

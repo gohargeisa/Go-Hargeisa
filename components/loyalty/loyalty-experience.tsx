@@ -24,6 +24,7 @@ export function LoyaltyExperience({
   accentColor,
   cardHref,
   cardVariant = "solid",
+  previewNotice,
 }: {
   locale: Locale;
   context: LoyaltyContext;
@@ -33,6 +34,8 @@ export function LoyaltyExperience({
   accentColor: string | null;
   cardHref: string;
   cardVariant?: "solid" | "light";
+  /** Development-only sample preview (see RewardsGrid.previewNotice). */
+  previewNotice?: string;
 }) {
   const t = useTranslations("loyalty");
   const { program, listing, member, currentTier, nextTier, rewards, offers, transactions, redemptions } = context;
@@ -120,6 +123,7 @@ export function LoyaltyExperience({
           usedByReward={usedByReward}
           accentColor={accentColor}
           pathToRevalidate={pathToRevalidate}
+          previewNotice={previewNotice}
         />
       </section>
 

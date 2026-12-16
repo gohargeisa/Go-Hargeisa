@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createPublicClient } from "@/lib/supabase/public";
+import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapBusinessOffer } from "./mappers";
 import { isOfferLive } from "@/lib/utils/offer-status";
 import type { BusinessOffer } from "@/types";
@@ -61,6 +62,9 @@ export async function getPublicOffersForListing(
   listingType: OfferListingType,
   listingId: string
 ): Promise<BusinessOffer[]> {
+  // Mock/demo mode (no Supabase configured): there are no offers, rather than a thrown
+  // "supabaseUrl is required" taking the page down. A configured site is unaffected.
+  if (!isSupabaseConfigured()) return [];
   const supabase = createPublicClient();
   const { data } = await supabase
     .from("business_offers")
@@ -73,6 +77,7 @@ export async function getPublicOffersForListing(
 
 /** Featured + currently-live offers for the homepage, newest first. */
 export async function getFeaturedOffersForHomepage(limit = 6): Promise<OfferWithListing[]> {
+  if (!isSupabaseConfigured()) return []; // mock/demo mode — see getPublicOffersForListing
   const supabase = createPublicClient();
   const { data } = await supabase
     .from("business_offers")

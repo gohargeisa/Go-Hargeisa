@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { requireListingsAccess } from "@/lib/supabase/guards";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
-import { getHotels } from "@/lib/data/hotels";
+import { getHotelsForAdmin } from "@/lib/data/hotels";
 import { AdminListTable } from "@/components/admin/admin-list-table";
 
 export const metadata: Metadata = { title: "Manage Hotels — Admin" };
@@ -28,7 +28,7 @@ export default async function AdminHotelsPage({ params: { locale } }: { params: 
   } else if (!access) {
     // Supabase not configured — fall back to the public/mock data path
     // used everywhere else so the admin section still previews locally.
-    hotels = (await getHotels()).map((h) => ({
+    hotels = (await getHotelsForAdmin()).map((h) => ({
       id: h.id,
       name: h.name,
       address: h.address,

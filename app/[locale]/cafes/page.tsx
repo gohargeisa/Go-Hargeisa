@@ -17,8 +17,16 @@ export async function generateMetadata({
 }: {
   params: { locale: string };
 }): Promise<Metadata> {
+  // English keeps its SEO title; /ar and /so reuse the page's own translated
+  // label + heading so the browser tab is not left in English.
+  let title = "Cafes in Hargeisa — Coffee & Working Spots";
+  if (locale !== "en") {
+    const tHero = await getTranslations({ locale: locale as Locale, namespace: "hero" });
+    const tHome = await getTranslations({ locale: locale as Locale, namespace: "home" });
+    title = `${tHero("cafeCardTitle")} — ${tHome("cafesTitle")}`;
+  }
   return {
-    title: "Cafes in Hargeisa — Coffee & Working Spots",
+    title,
     description: "Modern cafes in Hargeisa with WiFi, working space and specialty drinks.",
     alternates: localeAlternates(locale as Locale, "/cafes"),
   };

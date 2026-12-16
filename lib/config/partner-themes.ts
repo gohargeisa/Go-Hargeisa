@@ -266,51 +266,8 @@ const MAMA_BABY_CARE_THEME: PartnerTheme = {
   accentSoft: "#EDD2A0",
 };
 
-/**
- * Grand Haadi Hotel & Resort (`hotels/grand-haadi-hotel`) — a real, live,
- * published listing, and currently the ONE hotel the whole public site shows
- * (see `HOTELS_PRESENTATION_MODE` in lib/config/features.ts) — the platform's
- * hotel showcase. Colors sampled directly from the hotel's own real logo
- * (`logo_url` — dark green shield background, gold kudu/laurel crest, "GRAND
- * HAADI HOTEL & RESORT" wordmark): primary #0B3A26 sampled from the logo's
- * background field (contrast-checked ~12.7:1 white-on-primary, WCAG AAA),
- * accent #B2A55F sampled from the gold laurel leaves. `partnerName` is the
- * hotel's official full name exactly as it appears on the real logo and
- * matches independently (Facebook page title, Tripadvisor listing title
- * found via web search) — the underlying `hotels.name` DB column stays
- * "Grand Haadi Hotel" (no column change), since every booking/breadcrumb/
- * search path already reads that exact string; this is display-only — the
- * listing row's own `name` column is never changed.
- *
- * heroImage is a REAL photo (`hotels/gallery/b059c5b5-...jpg` — the hotel's
- * own exterior shot with its rooftop signage visible, verified by viewing
- * the image directly), not the logo — this hotel actually has genuine
- * documentary photography unlike some other partners, so `heroImageFit:
- * "cover"` is used as intended (full-bleed photo + gradient wash), not the
- * "contain" fallback. Same file the listing's own `cover_image` column now
- * points to — that column previously
- * duplicated the logo file, corrected as part of this build).
- */
-const GRAND_HAADI_THEME: PartnerTheme = {
-  slug: "grand-haadi-hotel",
-  enabled: true,
-  partnerName: "Grand Haadi Hotel & Resort",
-  partnerLogo: "https://pvzuibidhfuizmaleznx.supabase.co/storage/v1/object/public/listing-images/hotels/logos/4f4573b0-bced-4932-9e11-252219555f89.jpg",
-  primary: "#0B3A26",
-  primaryRgb: "11 58 38",
-  primaryMid: "#476B5C",
-  primaryMidRgb: "71 107 92",
-  primaryStrong: "#093120",
-  primaryDeep: "#002B19",
-  primarySoft: "#B5C4BE",
-  accent: "#B2A55F",
-  accentRgb: "178 165 95",
-  accentStrong: "#8E844C",
-  accentSoft: "#D2C99F",
-  heroImage: "https://pvzuibidhfuizmaleznx.supabase.co/storage/v1/object/public/listing-images/hotels/gallery/b059c5b5-7bd5-414f-98a9-e0be5f2c9604.jpg",
-  heroImageFit: "cover",
-  heroImagePosition: "object-[50%_35%]",
-};
+// Grand Haadi Hotel & Resort: permanently excluded by the owner; its theme was removed (same as the
+// main project). The hotel row, images and admin record are untouched.
 
 /**
  * Pinnacle Perfumes & Cosmetics (`city-services/pinnacle-perfumes-and-cosmatics`)
@@ -512,7 +469,7 @@ const PARTNER_THEMES: Partial<Record<BusinessListingType, Record<string, Partner
     "al-hikma-hijama-wellness-centre": AL_HIKMA_THEME,
   },
   hotel: {
-    "grand-haadi-hotel": GRAND_HAADI_THEME,
+    // grand-haadi-hotel: permanently excluded by the owner (2026-11-29); its theme was removed.
   },
 };
 

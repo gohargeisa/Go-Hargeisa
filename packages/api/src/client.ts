@@ -25,6 +25,8 @@ import type {
   SlotStatusDTO,
   SubmitAppointmentInput,
   SubmitAppointmentResult,
+  SubmitHotelBookingInput,
+  SubmitHotelBookingResult,
 } from "./types";
 
 export interface TransportInit {
@@ -121,6 +123,14 @@ export function createGoHargeisaApi(transport: ApiTransport) {
 
       get: (slug: string, signal?: AbortSignal) =>
         transport<HotelDetail>(`/hotels/${encodeURIComponent(slug)}`, { signal }),
+
+      /** Signed-in booking request; the transport must send the bearer token. */
+      requestBooking: (slug: string, input: SubmitHotelBookingInput, signal?: AbortSignal) =>
+        transport<SubmitHotelBookingResult>(`/hotels/${encodeURIComponent(slug)}/booking-requests`, {
+          method: "POST",
+          body: input,
+          signal,
+        }),
     },
 
     appointments: {

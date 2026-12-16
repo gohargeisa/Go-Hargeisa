@@ -16,6 +16,7 @@ import { productLocalizedName } from "@/lib/utils/product-i18n";
 import { enrichFlormarProduct } from "@/lib/utils/flormar-product-enrichment";
 import { resolveFlormarSwatchColor } from "@/lib/utils/flormar-shade-colors";
 import { FLORMAR_BRANCHES } from "@/lib/config/flormar-branches";
+import type { CartBranch } from "@/lib/branches/types";
 import { productCategoryLabel, productGenderLabel } from "@/lib/config/product-categories";
 import { useCart } from "@/lib/cart/cart-context";
 import { usePaginatedProducts } from "@/lib/hooks/use-paginated-products";
@@ -117,6 +118,7 @@ export function FlormarStorefront({
   initialDiscoveryProducts,
   discoveryTotal,
   loyaltySlot,
+  branches,
 }: {
   theme: PartnerTheme;
   service: CityService;
@@ -139,6 +141,10 @@ export function FlormarStorefront({
    * Shown in the store sub-header between search and the profile icon.
    * Nothing about the storefront changes when it's absent. */
   loyaltySlot?: React.ReactNode;
+  /** Flormar's branches for the checkout "Choose Your Store" step, from
+   * partner_branches (status, pickup/delivery, per-branch availability).
+   * Absent → the original static city list (pre-migration behaviour). */
+  branches?: CartBranch[];
 }) {
   const t = useTranslations("flormarPreview");
   const tp = useTranslations("products");
@@ -179,8 +185,15 @@ export function FlormarStorefront({
     // Populating this is what makes CheckoutForm show the required
     // city/branch step at all; every other business's checkout is
     // unaffected since none of them set this. See flormar-branches.ts.
-    branches: FLORMAR_BRANCHES,
+    branches: branches ?? FLORMAR_BRANCHES,
   };
+  // A cart saved on an earlier visit must check out against today's branch
+  // data (status / availability), never a stale copy.
+  const branchesKey = JSON.stringify(business.branches);
+  useEffect(() => {
+    cart.refreshBusiness(business);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchesKey]);
 
   const featured = featuredProducts;
   const discoverPicks = discoverPicksProducts;
@@ -202,6 +215,15 @@ export function FlormarStorefront({
   // below, just not framed as a curated "New" section.
   const [discoveryCategory, setDiscoveryCategory] = useState<string | null>(null);
   const [discoveryQueryInput, setDiscoveryQueryInput] = useState("");
+  const [mobileSearchFocused, setMobileSearchFocused] = useState(false);
+  const [scrolledIntoPage, setScrolledIntoPage] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolledIntoPage(window.scrollY > 320);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  const collapseMobileSearchRow = scrolledIntoPage && !mobileSearchFocused && !discoveryQueryInput.trim();
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [discoverySort, setDiscoverySort] = useState<SortKey>("featured");
   // Collection/gender filter — "All Products" plus one pill per gender value
@@ -426,10 +448,12 @@ export function FlormarStorefront({
           </div>
         </div>
 
-        <div className="container-px mx-auto flex items-center gap-2 pb-3 sm:hidden">
+        <div className={`container-px mx-auto flex items-center gap-2 pb-3 sm:hidden ${collapseMobileSearchRow ? "hidden" : ""}`}>
           <div className="relative min-w-0 flex-1">
             <Search size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink/40" aria-hidden="true" />
             <input
+              onFocus={() => setMobileSearchFocused(true)}
+              onBlur={() => setMobileSearchFocused(false)}
               value={discoveryQueryInput}
               onChange={(e) => {
                 setDiscoveryQueryInput(e.target.value);
@@ -474,18 +498,18 @@ export function FlormarStorefront({
               storefront's category rail). No heading here (the large square
               version had a "Shop by Category" title above it) — this compact
               row reads as navigation, not a titled content section. */}
-          {/* Six groups, evenly distributed: a 3×2 grid on phones (every
-              category visible without sideways scrolling at the larger
-              size), one even row of six from `sm` up. */}
-          <div className="mx-auto grid max-w-5xl grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-6 sm:gap-x-4">
+          {/* Six groups, evenly distributed across the full content width: a
+              3×2 grid on phones and small tablets (every category visible
+              without sideways scrolling), one even row of six from `md` up. */}
+          <div className="mx-auto grid w-full max-w-7xl grid-cols-3 gap-x-4 gap-y-6 md:grid-cols-6 md:gap-x-6 lg:gap-x-8">
             {FLORMAR_PRIMARY_CATEGORY_GROUPS.map((group) => (
               <button
                 key={group.key}
                 type="button"
                 onClick={() => goToCategory(group.key)}
-                className="group flex flex-col items-center gap-2.5 text-center"
+                className="group flex flex-col items-center gap-3 text-center"
               >
-                <span className="relative aspect-square w-full max-w-[6.5rem] shrink-0 overflow-hidden rounded-full shadow-soft ring-1 ring-black/5 transition-all duration-300 ease-premium group-hover:-translate-y-1 group-hover:shadow-card sm:max-w-[7rem] lg:max-w-[9rem] dark:ring-white/10">
+                <span className="relative aspect-square w-full max-w-[7rem] shrink-0 overflow-hidden rounded-full shadow-soft ring-1 ring-black/5 transition-all duration-300 ease-premium group-hover:-translate-y-1 group-hover:shadow-card sm:max-w-[8.5rem] lg:max-w-[10.5rem] xl:max-w-[11.5rem] dark:ring-white/10">
                   {categoryImageByGroup[group.key] && !brokenImageKeys.has(`cat-${group.key}`) ? (
                     <>
                       <span className="absolute inset-0 bg-[#FBF7F4]" aria-hidden="true" />
@@ -493,7 +517,7 @@ export function FlormarStorefront({
                         src={categoryImageByGroup[group.key]}
                         alt=""
                         fill
-                        sizes="(max-width: 639px) 104px, (max-width: 1023px) 112px, 144px"
+                        sizes="(max-width: 639px) 112px, (max-width: 1023px) 136px, (max-width: 1279px) 168px, 184px"
                         className="object-contain p-1.5 transition-transform duration-500 ease-premium group-hover:scale-110 sm:p-2"
                         onError={() => markImageBroken(`cat-${group.key}`)}
                       />
@@ -507,7 +531,7 @@ export function FlormarStorefront({
                     </span>
                   )}
                 </span>
-                <p className="text-sm font-semibold leading-tight transition-colors group-hover:text-primary sm:text-[15px] lg:text-base">{t(group.titleKey)}</p>
+                <p className="text-[15px] font-semibold leading-tight transition-colors group-hover:text-primary sm:text-base lg:text-lg">{t(group.titleKey)}</p>
               </button>
             ))}
           </div>

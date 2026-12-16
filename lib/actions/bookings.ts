@@ -1,12 +1,17 @@
 "use server";
 
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendEmail } from "@/lib/email/send";
-import { bookingReceivedEmail, bookingSubmittedEmail } from "@/lib/email/templates";
-import type { Locale } from "@/lib/i18n/config";
+import { bookingErrorCode, bookingErrorKey } from "@/lib/booking/errors";
+import type { OfflinePaymentMethod } from "@/lib/booking/payments";
+import type { PriceStatus } from "@/lib/booking/pricing";
+import { CANCELLATION_WINDOW_HOURS } from "@/lib/booking/cancellation";
+import { clientHashFromHeaders, submitHotelBookingCore } from "@/lib/booking/submit-hotel-booking";
+import { deliverHotelCancellationNotices } from "@/lib/booking/hotel-cancellation-notices";
+import { locales, type Locale } from "@/lib/i18n/config";
 
 export interface BookingRequestInput {
   hotelId: string;
@@ -21,153 +26,75 @@ export interface BookingRequestInput {
   checkIn: string;
   checkOut: string;
   notes?: string;
-  /** UI locale the guest booked in — used as the best-effort language for
-   * the owner's "new booking" email notification (their own locale
-   * preference isn't tracked anywhere). */
+  paymentMethod?: OfflinePaymentMethod;
+  /** One random UUID per form instance — a double click or retry returns the
+   * SAME booking instead of creating a second one. */
+  requestKey?: string;
+  /** UI locale — validation messages and the guest's notifications use it. */
   locale?: string;
+  source?: "web" | "whatsapp";
 }
 
 export type BookingRequestResult =
-  | { ok: true; bookingReference: string }
+  | {
+      ok: true;
+      bookingReference: string;
+      duplicate: boolean;
+      priceStatus: PriceStatus;
+      /** Present ONLY when the room's rate is hotel-confirmed. */
+      quotedTotal: number | null;
+      availabilityBasis: "request_only" | "inventory_checked";
+    }
   | { ok: false; error: string };
 
-function isPastDate(iso: string): boolean {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const date = new Date(`${iso}T00:00:00`);
-  return date < today;
-}
-
 /**
- * Public, anonymous-writable booking request — the "Go Hargeisa Booking"
- * mode's guest-facing half, also used by the WhatsApp booking mode (the
- * booking is still created here first, so its auto-generated reference can
- * appear in the WhatsApp message — see
- * lib/utils/whatsapp-booking-message.ts — and so the hotel owner sees
- * WhatsApp-originated requests in their dashboard too, same as any other).
- * See the "Anyone can submit a booking request" INSERT policy
- * (supabase/migrations/20260729000003_add_hotel_booking_mode.sql), which
- * only allows status='pending' rows — guests can create a request but can't
- * read, confirm, or cancel bookings.
+ * Customer booking request (the /book page, the booking modal and the
+ * WhatsApp booking mode). Everything that matters happens in the shared core,
+ * lib/booking/submit-hotel-booking.ts — the same code the native app reaches
+ * through POST /api/v1/hotels/{slug}/booking-requests: the hotel is re-resolved
+ * through the public visibility rule (getPublicHotelBySlug), and the
+ * service-role database function submit_hotel_booking_request enforces every
+ * rule, idempotency and the rate limits. This action only adds the cookie
+ * session's user id (anonymous guests stay allowed), the IP hash and
+ * translated errors.
+ *
+ * A request always starts as PENDING. Nothing here claims availability or a
+ * confirmed price unless the database says so.
  */
 export async function submitBookingRequest(input: BookingRequestInput): Promise<BookingRequestResult> {
-  const t = await getTranslations({ locale: input.locale ?? "en", namespace: "bookingRequest" });
+  const locale: Locale = (locales as readonly string[]).includes(input.locale ?? "") ? (input.locale as Locale) : "en";
+  const t = await getTranslations({ locale, namespace: "bookingRequest" });
 
-  if (!input.guestName.trim() || !input.guestPhone.trim()) {
-    return { ok: false, error: t("required") };
-  }
-  if (!input.checkIn || !input.checkOut) {
-    return { ok: false, error: t("required") };
-  }
-  if (isPastDate(input.checkIn)) {
-    return { ok: false, error: t("errorCheckInPast") };
-  }
-  if (input.checkOut <= input.checkIn) {
-    return { ok: false, error: t("invalidRange") };
-  }
-  if (input.adults < 1) {
-    return { ok: false, error: t("errorAdultsRequired") };
-  }
-  if (input.roomsCount < 1) {
-    return { ok: false, error: t("errorRoomsRequired") };
-  }
-
-  let supabase: Awaited<ReturnType<typeof createClient>>;
-  let bookingReference: string;
+  let userId: string | null = null;
   try {
-    supabase = await createClient();
-
-    // Plain `.insert(...).select(...)` doesn't work here for a signed-out
-    // guest: Postgres governs INSERT ... RETURNING by the table's SELECT
-    // policies, and `bookings` only grants SELECT to the hotel's owner or the
-    // submitting user (auth.uid() = user_id) — an anonymous guest never
-    // matches that, so the RETURNING clause itself gets rejected by RLS even
-    // though the insert is allowed. This RPC (defined in
-    // supabase/migrations/20260729000007_add_submit_booking_request_rpc.sql)
-    // performs the insert with elevated privileges and hands back only the
-    // generated reference, sidestepping that conflict.
-    const { data, error } = await supabase.rpc("submit_booking_request", {
-      p_hotel_id: input.hotelId,
-      p_room_id: input.roomId || null,
-      p_guest_name: input.guestName.trim(),
-      p_guest_phone: input.guestPhone.trim(),
-      p_guest_email: input.guestEmail?.trim() || null,
-      p_adults: input.adults,
-      p_children: input.children,
-      p_rooms_count: input.roomsCount,
-      p_check_in: input.checkIn,
-      p_check_out: input.checkOut,
-      p_notes: input.notes?.trim() || null,
-      p_guest_country: input.guestCountry?.trim() || null,
-    });
-
-    if (error) return { ok: false, error: error.message };
-    bookingReference = data ?? "";
+    const supabase = await createClient();
+    const { data } = await supabase.auth.getUser();
+    userId = data.user?.id ?? null;
   } catch {
-    // A genuine unexpected failure (network blip, Supabase outage, etc.) —
-    // surfaced as the form's normal inline error state instead of an
-    // unhandled rejection / the nearest error boundary.
-    return { ok: false, error: t("error") };
+    userId = null;
   }
 
-  // Owner email notification — best-effort, gated by their notify_activity
-  // preference, same as every other transactional email in lib/email/.
-  // A failure here must never surface as a failed booking.
-  try {
-    const { data: hotel } = await supabase.from("hotels").select("owner_id, name").eq("id", input.hotelId).single();
-    const ownerId = (hotel as { owner_id: string | null; name: string } | null)?.owner_id;
-    const hotelName = (hotel as { owner_id: string | null; name: string } | null)?.name ?? "";
-    if (ownerId) {
-      const { data: ownerProfile } = await supabase.from("profiles").select("notify_activity").eq("id", ownerId).single();
-      if ((ownerProfile as { notify_activity: boolean } | null)?.notify_activity ?? true) {
-        const { data: ownerUser } = await createAdminClient().auth.admin.getUserById(ownerId);
-        if (ownerUser?.user?.email) {
-          const { subject, html } = bookingReceivedEmail(
-            (input.locale as Locale) || "en",
-            hotelName,
-            input.guestName.trim(),
-            input.checkIn,
-            input.checkOut,
-            bookingReference
-          );
-          await sendEmail({ to: ownerUser.user.email, subject, html });
-        }
-      }
-    }
-  } catch {
-    // best-effort — see comment above
-  }
-
-  // Guest confirmation email — best-effort, only sent when the guest gave
-  // an email (unlike phone, it's optional on this form).
-  if (input.guestEmail?.trim()) {
-    try {
-      const { data: hotel } = await supabase.from("hotels").select("name").eq("id", input.hotelId).single();
-      const hotelName = (hotel as { name: string } | null)?.name ?? "";
-      const { subject, html } = bookingSubmittedEmail(
-        (input.locale as Locale) || "en",
-        hotelName,
-        input.checkIn,
-        input.checkOut,
-        bookingReference
-      );
-      await sendEmail({ to: input.guestEmail.trim(), subject, html });
-    } catch {
-      // best-effort — a failed confirmation email must never fail the booking
-    }
-  }
-
-  return { ok: true, bookingReference };
+  const result = await submitHotelBookingCore({ id: input.hotelId }, input, {
+    userId,
+    clientHash: clientHashFromHeaders(headers()),
+    locale,
+    source: input.source === "whatsapp" ? "whatsapp" : "web",
+  });
+  if (!result.ok) return { ok: false, error: t(result.errorKey) };
+  return result;
 }
-
-const CANCELLATION_WINDOW_HOURS = 24;
 
 /**
  * A signed-in guest cancels their own booking — only while it's still
- * pending/confirmed and more than 24h before check-in. The app-level check
- * here is a fast, friendly error message; the "Users cancel their own
- * booking" RLS policy (20260802000007_user_booking_cancel.sql) mirrors the
- * same window and is what's actually authoritative.
+ * pending/confirmed and before the deadline (lib/booking/cancellation.ts:
+ * 00:00 Hargeisa time on the check-in date minus 24h). Goes through the
+ * cancel_my_booking database function, which returns a clear error code; the
+ * "Users cancel their own booking" RLS policy (20260802000007, a UTC-based 24h
+ * rule that is 3h more lenient) and the bookings_guard_update trigger
+ * (20261129000001, this exact deadline) stay authoritative on every path,
+ * and guarantee nothing but the status can change. The
+ * database also queues the hotel's notice; it is delivered right away here
+ * and retried by the daily cron.
  */
 export async function cancelMyBooking(bookingId: string, locale: string): Promise<{ ok: boolean; error?: string }> {
   const t = await getTranslations({ locale, namespace: "bookingRequest" });
@@ -177,26 +104,28 @@ export async function cancelMyBooking(bookingId: string, locale: string): Promis
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: t("errorSignInRequired") };
 
-  const { data: existing } = await supabase
-    .from("bookings")
-    .select("status, check_in, user_id")
-    .eq("id", bookingId)
-    .single();
-  const booking = existing as { status: string; check_in: string; user_id: string | null } | null;
-
-  if (!booking || booking.user_id !== user.id) {
-    return { ok: false, error: t("errorBookingNotFound") };
-  }
-  if (booking.status !== "pending" && booking.status !== "confirmed") {
-    return { ok: false, error: t("errorNoLongerCancellable") };
-  }
-  const hoursUntilCheckIn = (new Date(`${booking.check_in}T00:00:00`).getTime() - Date.now()) / 3_600_000;
-  if (hoursUntilCheckIn <= CANCELLATION_WINDOW_HOURS) {
-    return { ok: false, error: t("errorCancellationWindow", { hours: CANCELLATION_WINDOW_HOURS }) };
+  // One database call decides everything (ownership, status, deadline) and
+  // returns a stable BOOKING:<code> on refusal — see cancel_my_booking in
+  // 20261129000001. It runs with this user's own rights, so RLS and the guard
+  // trigger still apply exactly as before.
+  const { data, error } = await supabase.rpc("cancel_my_booking" as never, { p_booking_id: bookingId } as never);
+  if (error || (data as { status?: string } | null)?.status !== "cancelled") {
+    const code = bookingErrorCode(error?.message);
+    if (code === "cancellation_window") return { ok: false, error: t("errorCancellationWindow", { hours: CANCELLATION_WINDOW_HOURS }) };
+    if (code === "booking_not_found") return { ok: false, error: t("errorBookingNotFound") };
+    if (code === "invalid_transition") return { ok: false, error: t("errorNoLongerCancellable") };
+    return { ok: false, error: t(bookingErrorKey(error?.message)) };
   }
 
-  const { error } = await supabase.from("bookings").update({ status: "cancelled" } as never).eq("id", bookingId);
-  if (error) return { ok: false, error: error.message };
+  // Hotel notice: queued by the database; deliver it now (best-effort — the
+  // cancellation already succeeded, and the cron retries anything left).
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      await deliverHotelCancellationNotices(createAdminClient(), { bookingId });
+    } catch {
+      // recorded on the queue row / retried by the cron
+    }
+  }
 
   revalidatePath(`/${locale}/dashboard`);
   return { ok: true };

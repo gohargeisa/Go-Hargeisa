@@ -7,6 +7,8 @@ import { getCafes } from "@/lib/data/cafes";
 import { getCategories } from "@/lib/data/categories";
 import { mapCityService } from "@/lib/data/mappers";
 import { RESTAURANTS_PUBLIC_ENABLED, CAFES_PUBLIC_ENABLED } from "@/lib/config/features";
+import { approvedPartnerRank } from "@/lib/config/approved-partners";
+import { isHomepagePreviewEnabled, PREVIEW_PARTNERS } from "@/lib/data/homepage-preview-fixture";
 import { categoryDisplayName } from "@/lib/utils/category-href";
 import { getFeaturedPartnerCardMedia } from "@/lib/config/featured-partner-card-media";
 import {
@@ -19,6 +21,7 @@ import {
   type FeaturedPartnerTemplateKey,
 } from "@/lib/utils/featured-partner-cta";
 import type { Locale } from "@/lib/i18n/config";
+import { getHomepageCardImage } from "@/lib/config/homepage-card-images";
 import type { Category, CityService, PolymorphicListingType } from "@/types";
 
 export interface FeaturedPartnerShowcaseItem {
@@ -120,15 +123,53 @@ export async function getFeaturedPartnerShowcase(locale: Locale, limit = 10): Pr
     getCategories(),
   ]);
 
+  // LOCAL PREVIEW ONLY (development + explicit flag, never on Vercel): the three approved partners
+  // from verified local facts (lib/data/homepage-preview-fixture.ts), with the same automatic
+  // promo/CTA templates the real path uses. Production never reaches this branch.
+  if (isHomepagePreviewEnabled()) {
+    return PREVIEW_PARTNERS.map((p): FeaturedPartnerShowcaseItem => {
+      if (p.table === "restaurants") {
+        const href = `/${locale}/restaurants/${p.slug}`;
+        const template = getFeaturedPartnerTemplateForType("restaurant")!;
+        const cta = getFeaturedPartnerCtaForRestaurant({ reservable: p.reservable, onlineOrderingEnabled: false, onlineOrderUrl: undefined, phoneOrderingEnabled: false, phone: p.phone });
+        return {
+          id: `preview-${p.slug}`, listingType: "restaurant", name: p.name, logo: p.logo, image: getHomepageCardImage("restaurants", p.slug) ?? p.image, href,
+          categoryLabel: tNav("restaurants"), promoText: t(`featuredPartnerPromo_${template}`), ctaLabel: t(`featuredPartnerCta_${cta}`), ctaHref: href,
+        };
+      }
+      // Flormar: cosmetics template + "Shop now", as documented in migration 20260907000016.
+      const href = `/${locale}/city-services/${p.slug}`;
+      const media = getFeaturedPartnerCardMedia(p.slug);
+      return {
+        id: `preview-${p.slug}`, listingType: "city_service", name: p.name, logo: p.logo, image: media?.image ?? p.image,
+        logoBaked: media?.logoBaked ?? false, href, categoryLabel: "",
+        promoText: t("featuredPartnerPromo_cosmetics"), ctaLabel: t("featuredPartnerCta_shop_now"), ctaHref: href,
+      };
+    });
+  }
+
   // Filtered server-side (is_partner=true) instead of fetching every
   // published row in each table and discarding the non-partners in JS —
   // this section only ever shows a handful of manually-flagged partners,
   // so there's no reason its query cost should scale with the whole catalog.
-  const [hotels, restaurants, cafes, cityServices] = await Promise.all([
+  const [hotelsRaw, restaurantsRaw, cafesRaw, cityServicesRaw] = await Promise.all([
     getHotels({ partnerOnly: true }),
     RESTAURANTS_PUBLIC_ENABLED ? getRestaurants({ partnerOnly: true }) : Promise.resolve([]),
     CAFES_PUBLIC_ENABLED ? getCafes({ locale, partnerOnly: true }) : Promise.resolve([]),
     getFeaturedCityServices(),
+  ]);
+  // The query above still selects by the database flag (is_partner), but only the approved
+  // partners (lib/config/approved-partners.ts) are presented: the mappers already set isPartner
+  // to false for everyone else, so keep only rows that are still partners after mapping.
+  const hotels = hotelsRaw.filter((h) => h.isPartner);
+  const restaurants = restaurantsRaw.filter((r) => r.isPartner);
+  const cafes = cafesRaw.filter((c) => c.isPartner);
+  const cityServices = cityServicesRaw.filter((cs) => cs.isPartner);
+  const rankById = new Map<string, number>([
+    ...hotels.map((h) => [h.id, approvedPartnerRank("hotels", h.slug)] as const),
+    ...restaurants.map((r) => [r.id, approvedPartnerRank("restaurants", r.slug)] as const),
+    ...cafes.map((c) => [c.id, approvedPartnerRank("cafes", c.slug)] as const),
+    ...cityServices.map((cs) => [cs.id, approvedPartnerRank("city_services", cs.slug)] as const),
   ]);
 
   // A category's own `target_table` (categories.target_table) reflects its
@@ -186,7 +227,8 @@ export async function getFeaturedPartnerShowcase(locale: Locale, limit = 10): Pr
       listingType: "restaurant",
       name: r.name,
       logo: r.logo ?? null,
-      image: r.coverImage,
+      // Homepage-only card photo when one is curated (lib/config/homepage-card-images.ts).
+      image: getHomepageCardImage("restaurants", r.slug) ?? r.coverImage,
       href,
       categoryLabel: tNav("restaurants"),
       ...resolved,
@@ -232,5 +274,7 @@ export async function getFeaturedPartnerShowcase(locale: Locale, limit = 10): Pr
     });
   }
 
+  // Approved-partner order (Excellence, Flormar, The Village), not table order.
+  items.sort((a, b) => (rankById.get(a.id) ?? Number.POSITIVE_INFINITY) - (rankById.get(b.id) ?? Number.POSITIVE_INFINITY));
   return items.slice(0, limit);
 }

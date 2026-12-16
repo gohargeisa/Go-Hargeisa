@@ -6,6 +6,7 @@ import type { OrderableListingType } from "@/types";
 import { getActiveListing } from "@/lib/data/business";
 import { getProductOrdersForListing } from "@/lib/data/product-orders";
 import { ProductOrdersTable } from "@/components/business/product-orders-table";
+import { isMultiBranchListing } from "@/lib/data/branches";
 
 export const metadata: Metadata = { title: "Orders — Dashboard", robots: { index: false } };
 
@@ -22,6 +23,10 @@ export default async function OrdersPage({ params: { locale } }: { params: { loc
 
   const t = await getTranslations({ locale, namespace: "businessDashboard" });
   const orders = await getProductOrdersForListing(listingType, listing.id);
+  // A multi-branch business's orders are run by its branch teams and central
+  // supervisor (/branches); here they are view-only — the database refuses
+  // changes and deletions from this role anyway.
+  const multiBranch = await isMultiBranchListing(listingType, listing.id);
 
   return (
     <div>
@@ -29,7 +34,13 @@ export default async function OrdersPage({ params: { locale } }: { params: { loc
         <h1 className="font-display text-2xl font-bold">{t("ordersTitle")}</h1>
         <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">{t("ordersSubtitle")}</p>
       </div>
-      <ProductOrdersTable listingType={listingType} listingId={listing.id} orders={orders} revalidatePath={currentPath} />
+      <ProductOrdersTable
+        listingType={listingType}
+        listingId={listing.id}
+        orders={orders}
+        revalidatePath={currentPath}
+        permissions={multiBranch ? { advance: false, cancel: false, delete: false } : undefined}
+      />
     </div>
   );
 }

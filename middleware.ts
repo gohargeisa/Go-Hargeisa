@@ -2,6 +2,9 @@ import createMiddleware from "next-intl/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 import { locales, defaultLocale, isLocale } from "./lib/i18n/config";
 import { refreshSupabaseSession } from "./lib/supabase/middleware";
+import { CITY_SERVICES_PUBLIC_ENABLED, isHotelSlugPublic, isPublicCityServiceSlug } from "./lib/config/features";
+import { publicHotelExists } from "./lib/data/public-hotel-exists";
+import { publicListingExists, publicListingTableFor } from "./lib/data/public-listing-exists";
 
 const intlMiddleware = createMiddleware({
   locales,
@@ -41,10 +44,75 @@ export default async function middleware(request: NextRequest) {
     // above, a page-level redirect() here wouldn't reliably produce a real
     // HTTP redirect behind loading.tsx's Suspense boundary, so this has to
     // happen in middleware to guarantee one.
+    // City Services directory shut down (CITY_SERVICES_PUBLIC_ENABLED, lib/config/features.ts):
+    // /services[/...], /city-services, /city-services/<slug>[/...] and /supermarkets/<slug>[/...]
+    // answer a genuine HTTP 404, except approved partners (Flormar Hargeisa). Same technique as the
+    // hotel 404s: behind loading.tsx a page-level notFound() would stream with a 200 status (a "soft
+    // 404"), so the status is set here, before rendering; the pages' own notFound() renders the
+    // normal not-found page. The URL in the browser does not change. Nothing is deleted.
+    if (!CITY_SERVICES_PUBLIC_ENABLED && isLocale(segments[0])) {
+      const section = segments[1];
+      const hidden =
+        section === "services" ||
+        (section === "city-services" && !isPublicCityServiceSlug(segments[2])) ||
+        (section === "supermarkets" && !!segments[2] && !isPublicCityServiceSlug(segments[2]));
+      if (hidden) {
+        // This response replaces next-intl's, so the locale header it would have added to the
+        // request is passed on here; without it every server/client translation (not-found card,
+        // header, footer) falls back to English on /ar and /so.
+        const headers = new Headers(request.headers);
+        headers.set("X-NEXT-INTL-LOCALE", segments[0]);
+        return NextResponse.rewrite(request.nextUrl, { status: 404, request: { headers } });
+      }
+    }
+
+    // Hidden hotels (presentation allowlist empty) and permanently excluded ones (Grand Haadi):
+    // /hotels/<slug>[/...] answers a genuine HTTP 404 in the visitor's language, same technique and
+    // reason as above. The pages' own notFound() renders the not-found page. Nothing is deleted.
+    // An allowed slug whose hotel is missing or unpublished gets the same 404 (publicHotelExists,
+    // only consulted for allowed slugs); unknown (lookup failed, null) -> the page decides.
+    if (
+      isLocale(segments[0]) &&
+      segments[1] === "hotels" &&
+      segments[2] &&
+      (!isHotelSlugPublic(segments[2]) || (await publicHotelExists(segments[2])) === false)
+    ) {
+      const headers = new Headers(request.headers);
+      headers.set("X-NEXT-INTL-LOCALE", segments[0]);
+      return NextResponse.rewrite(request.nextUrl, { status: 404, request: { headers } });
+    }
+
     if (isLocale(segments[0]) && segments[1] === "services" && !segments[2]) {
       const target = new URL(`/${segments[0]}/city-services`, request.url);
       target.search = request.nextUrl.search;
       return NextResponse.redirect(target);
+    }
+
+    // /hotels/<slug> (and its sub-pages) for a slug that hotel presentation
+    // mode hides — every draft, every unknown slug, and old mock-data slugs.
+    // The page itself also 404s and its metadata stays empty, but behind
+    // loading.tsx that 404 would stream with a 200 status (a "soft 404").
+    // Rewriting to a path no route matches gives a genuine HTTP 404 with the
+    // normal not-found page, before any hotel lookup runs. The URL in the
+    // browser does not change.
+    if (isLocale(segments[0]) && segments[1] === "hotels" && segments[2]) {
+      if (!isHotelSlugPublic(segments[2])) {
+        return NextResponse.rewrite(request.nextUrl, { status: 404 });
+      }
+      // Allowed slug (e.g. the presentation hotel) whose hotel is missing or
+      // unpublished: same genuine 404. Unknown (lookup failed) -> the page decides.
+      if ((await publicHotelExists(segments[2])) === false) {
+        return NextResponse.rewrite(request.nextUrl, { status: 404 });
+      }
+    }
+
+    // /restaurants/<slug>, /cafes/<slug>, /events/<slug> whose listing doesn't exist for a visitor
+    // (missing, unpublished, suspended): the same soft-404 problem, same fix. The lookup is the
+    // page's own anonymous query, so it never hides a page that renders today; when it can't be
+    // sure (null) the page decides, exactly as before.
+    const listingTable = isLocale(segments[0]) && segments.length === 3 ? publicListingTableFor(segments[1]) : undefined;
+    if (listingTable && (await publicListingExists(listingTable, segments[2])) === false) {
+      return NextResponse.rewrite(request.nextUrl, { status: 404 });
     }
   }
 

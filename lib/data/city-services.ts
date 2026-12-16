@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapCityService, mapReview } from "./mappers";
+import { getPublicDisplayNames } from "./profile-names";
 import { getCategories } from "./categories";
 import { sanitizeSearchQuery } from "@/lib/utils/sanitize-search-query";
 import type { CityService, Category } from "@/types";
@@ -105,7 +106,7 @@ async function _getCityServiceBySlug(slug: string, locale?: string): Promise<Cit
   const [{ data: reviewRows }, { data: matchingCafe }] = await Promise.all([
     supabase
       .from("reviews")
-      .select("*, profiles(full_name)")
+      .select("*")
       .eq("listing_type", "city_service")
       .eq("listing_id", row.id)
       .eq("status", "published")
@@ -119,7 +120,8 @@ async function _getCityServiceBySlug(slug: string, locale?: string): Promise<Cit
     supabase.from("cafes").select("flower_addons").eq("slug", row.slug).maybeSingle(),
   ]);
 
-  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, r.profiles?.full_name ?? "Guest"));
+  const names = await getPublicDisplayNames(supabase, (reviewRows ?? []).map((r: any) => r.user_id));
+  const reviews = (reviewRows ?? []).map((r: any) => mapReview(r, names.get(r.user_id) ?? "Guest"));
   const flowerAddons = Array.isArray(matchingCafe?.flower_addons)
     ? (matchingCafe.flower_addons as unknown as CityService["flowerAddons"])
     : undefined;

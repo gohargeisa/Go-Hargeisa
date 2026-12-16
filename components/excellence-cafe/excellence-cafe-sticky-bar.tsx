@@ -40,9 +40,20 @@ export function ExcellenceCafeStickyBar({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  // While this stacked CTA is mounted, reserve room at the very end of the
+  // document (after the site footer) for it AND the action bar below it —
+  // see .has-mobile-cta in app/globals.css (mobile only, below lg).
+  const rendersCta = cart.itemCount > 0 || reservable;
+  useEffect(() => {
+    if (!rendersCta) return;
+    document.body.classList.add("has-mobile-cta");
+    return () => document.body.classList.remove("has-mobile-cta");
+  }, [rendersCta]);
+
   if (cart.itemCount === 0 && !reservable) return null;
 
   return (
+    <>
     <div
       aria-hidden={!pastHero}
       className={`fixed inset-x-4 z-chrome lg:hidden ${
@@ -73,5 +84,6 @@ export function ExcellenceCafeStickyBar({
         />
       )}
     </div>
+    </>
   );
 }

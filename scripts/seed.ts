@@ -1,3 +1,19 @@
+// ─── DISABLED (2026-11-29, owner-approved) ───────────────────────────────────
+// This script loaded .env.local — the PRODUCTION credentials on most
+// machines — and, with the service-role key and no confirmation, upserted
+// the MOCK data by slug: 34 mock hotels inserted as published (hotels.status
+// defaults to 'published'), drafts with a matching slug overwritten, and the
+// active partner The Village (slug the-village-hargeisa) overwritten with
+// mock content. It refuses to run, before any environment file is read or
+// any database client is created. Do not re-enable; local test data comes
+// from the migrations and `npm run dev:local-test`.
+// (`true as boolean` keeps the rest type-checkable instead of "unreachable".)
+const DISABLED = true as boolean;
+if (DISABLED) {
+  console.error("scripts/seed.ts is disabled: it could overwrite production hotel and partner data (see the header).");
+  process.exit(1);
+}
+
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 /**

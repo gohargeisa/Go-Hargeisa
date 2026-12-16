@@ -192,7 +192,7 @@ export async function getMissionChecklist(): Promise<MissionChecklistItem[]> {
       key: "hotelsPresentationMode",
       label: "Full hotel catalog visible",
       done: !HOTELS_PRESENTATION_MODE,
-      detail: HOTELS_PRESENTATION_MODE ? "Presentation mode active — only one hotel shown publicly" : "All published hotels visible",
+      detail: HOTELS_PRESENTATION_MODE ? "Presentation mode active — no hotel shown publicly" : "All published hotels visible",
     },
     {
       key: "cityServicesPopulated",

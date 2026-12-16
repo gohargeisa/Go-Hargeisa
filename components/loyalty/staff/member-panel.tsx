@@ -1,4 +1,7 @@
 "use client";
+import { formatNumber } from "@/lib/i18n/format-number";
+import { dateFormatter } from "@/lib/i18n/format-date";
+import { currencyFormatter } from "@/lib/i18n/format-currency";
 
 import { useMemo, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
@@ -60,12 +63,12 @@ export function MemberPanel({
 
   const m = doc.member;
   const dateFmt = useMemo(
-    () => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }),
+    () => dateFormatter(locale, { day: "numeric", month: "short", year: "numeric" }),
     [locale]
   );
   const currencyFmt = useMemo(() => {
     try {
-      return new Intl.NumberFormat(locale, { style: "currency", currency: program.currency });
+      return currencyFormatter(locale, program.currency);
     } catch {
       return null;
     }
@@ -173,7 +176,7 @@ export function MemberPanel({
         <div className="mt-4 flex items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide text-white/60">{t("pointsLabel")}</p>
-            <p className="font-display text-3xl font-bold tabular-nums">{m.current_points.toLocaleString(locale)}</p>
+            <p className="font-display text-3xl font-bold tabular-nums">{formatNumber(m.current_points, locale)}</p>
           </div>
           <div className="text-end text-xs">
             {m.tier && (
@@ -188,7 +191,7 @@ export function MemberPanel({
               </span>
             )}
             <p className="mt-1 text-white/55">
-              {t("lifetimePoints", { points: m.lifetime_points.toLocaleString(locale) })}
+              {t("lifetimePoints", { points: formatNumber(m.lifetime_points, locale) })}
             </p>
             <p className="text-white/45">{t("memberSince", { date: dateFmt.format(new Date(m.joined_at)) })}</p>
           </div>
@@ -246,7 +249,7 @@ export function MemberPanel({
           />
           {estPoints > 0 && (
             <p className="text-xs text-ink/55 dark:text-sand/55">
-              {t("willEarn", { points: estPoints.toLocaleString(locale) })}
+              {t("willEarn", { points: formatNumber(estPoints, locale) })}
               {currencyFmt && Number(amount) > 0 ? ` · ${currencyFmt.format(Number(amount))}` : ""}
             </p>
           )}
@@ -268,7 +271,7 @@ export function MemberPanel({
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{localName(r, locale)}</p>
                   <p className="text-xs text-ink/50 dark:text-sand/50">
-                    {t("pointsAmount", { points: r.points_required.toLocaleString(locale) })}
+                    {t("pointsAmount", { points: formatNumber(r.points_required, locale) })}
                   </p>
                 </div>
                 <button
@@ -423,7 +426,7 @@ export function MemberPanel({
                   </div>
                   <span className={`shrink-0 text-sm font-bold tabular-nums ${positive ? "text-emerald-600 dark:text-emerald-400" : "text-ink/60"}`}>
                     {positive ? "+" : ""}
-                    {tx.points.toLocaleString(locale)}
+                    {formatNumber(tx.points, locale)}
                   </span>
                 </li>
               );

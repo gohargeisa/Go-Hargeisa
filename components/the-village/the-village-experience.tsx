@@ -20,6 +20,8 @@ import { toWhatsAppHref } from "@/lib/utils/whatsapp";
 import type { AddToCartBusiness } from "@/lib/cart/cart-context";
 import { THE_VILLAGE_DISH_DESCRIPTIONS } from "@/lib/config/the-village-menu-details";
 import { VillageHero } from "./village-hero";
+import { ImageWithFallback } from "@/components/shared/image-with-fallback";
+import { BrandedPlaceholder } from "@/components/shared/branded-placeholder";
 import { VillageMenu } from "./village-menu";
 import { VillageSignatureSelection } from "./village-signature-selection";
 import { VillageExperienceStories } from "./village-experience-stories";
@@ -199,12 +201,13 @@ export async function TheVillageExperience({
           {restaurant.coverImage && (
             <Reveal>
               <div className="relative mx-auto aspect-[4/5] w-full max-w-sm overflow-hidden rounded-xl border border-ink/10 lg:mx-0 lg:max-w-none dark:border-white/10">
-                <Image
+                <ImageWithFallback
                   src={restaurant.coverImage}
                   alt={restaurant.name}
                   fill
                   sizes="(max-width: 1023px) 90vw, 40vw"
                   className="object-cover"
+                  fallback={<BrandedPlaceholder name={restaurant.name} />}
                 />
               </div>
             </Reveal>
@@ -263,7 +266,7 @@ export async function TheVillageExperience({
         </section>
       )}
 
-      {/* Signature Selection — only real Village photography */}
+      {/* Signature Selection — curated dishes, shown text-only (no dish photos in restaurant menus) */}
       {signatureProducts.length >= 3 && (
         <section className="border-y border-ink/8 bg-white py-16 dark:border-white/10 dark:bg-white/[0.02] sm:py-20">
           <div className="container-px mx-auto max-w-6xl">

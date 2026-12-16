@@ -19,7 +19,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import type { HotelRoomDTO } from "@gohargeisa/api";
 
-import { BookingError, useSubmitBookingRequest } from "@/lib/hotel-booking";
+import { BookingError, bookingErrorI18nKey, useSubmitBookingRequest } from "@/lib/hotel-booking";
 import { useHotel } from "@/lib/queries";
 import { useTheme } from "@/providers/theme-provider";
 import { spacing } from "@/theme";
@@ -32,8 +32,11 @@ function todayDate(): Date {
   return d;
 }
 
+/** The LOCAL calendar day of `d` as "YYYY-MM-DD" — the day the guest picked.
+ *  Never via toISOString(): that is UTC, so a local-midnight picker value east
+ *  of UTC (Hargeisa is UTC+3) would serialize as the previous day. */
 function toIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** UTC-anchored: these strings name a calendar day, not a moment. Parsing
@@ -112,6 +115,7 @@ export default function HotelBookingScreen() {
   const [showCheckOut, setShowCheckOut] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const submit = useSubmitBookingRequest();
 
@@ -214,6 +218,7 @@ export default function HotelBookingScreen() {
 
   function onSubmit() {
     setError(null);
+    setNeedsSignIn(false);
     if (!guestName.trim() || !guestPhone.trim()) {
       setError(t("hotels.errorRequired", "Full name, phone number, and check-in/check-out dates are required."));
       return;
@@ -233,7 +238,7 @@ export default function HotelBookingScreen() {
 
     submit.mutate(
       {
-        hotelId,
+        hotelSlug: slug,
         roomId: roomId || undefined,
         guestName,
         guestPhone,
@@ -248,9 +253,10 @@ export default function HotelBookingScreen() {
       },
       {
         onError: (err) => {
-          const message =
-            err instanceof BookingError ? err.message : t("hotels.error", "Something went wrong. Please try again.");
-          setError(message);
+          // Same translated messages as the website (bookingRequest.* in
+          // messages/{en,ar,so}.json) — never raw database text.
+          setError(t(bookingErrorI18nKey(err), t("hotels.error", "Something went wrong. Please try again.")));
+          setNeedsSignIn(err instanceof BookingError && err.key === "errorSignInRequired");
         },
       },
     );
@@ -535,6 +541,17 @@ export default function HotelBookingScreen() {
             <AppText variant="caption" style={{ color: "#DC2626" }}>
               {error}
             </AppText>
+            {needsSignIn ? (
+              <View style={{ marginTop: 8 }}>
+                <Button
+                  variant="secondary"
+                  label={t("auth.signIn", "Sign in")}
+                  onPress={() =>
+                    router.push({ pathname: "/auth/login", params: { returnTo: `/booking/hotel/${hotelId}?slug=${slug}` } })
+                  }
+                />
+              </View>
+            ) : null}
           </Card>
         ) : null}
 

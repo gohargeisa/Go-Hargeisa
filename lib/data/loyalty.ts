@@ -18,6 +18,7 @@ import type {
   LoyaltyListingType,
   LoyaltyProgram,
   LoyaltyTier,
+  LoyaltyTransaction,
 } from "@/lib/loyalty/types";
 
 /**
@@ -181,7 +182,7 @@ async function _getLoyaltyContextBySlug(
           .order("created_at", { ascending: false })
           .limit(25),
       ]);
-      const txRows = (txRes.data ?? []).map(mapLoyaltyTransaction);
+      const txRows = await attachTransactionBranches(supabase, (txRes.data ?? []).map(mapLoyaltyTransaction));
       hasMoreTransactions = txRows.length > LOYALTY_ACTIVITY_PAGE_SIZE;
       transactions = txRows.slice(0, LOYALTY_ACTIVITY_PAGE_SIZE);
       redemptions = (redRes.data ?? []).map(mapLoyaltyRedemption);
@@ -219,7 +220,22 @@ export async function getMemberTransactionsPage(
     .eq("member_id", memberId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
-  return (data ?? []).map(mapLoyaltyTransaction);
+  return attachTransactionBranches(supabase, (data ?? []).map(mapLoyaltyTransaction));
+}
+
+/**
+ * Adds the branch name to each transaction of a multi-branch program (one
+ * shared program, history shows where points were earned/redeemed). Separate
+ * lookup on purpose: if the branches table doesn't exist yet, history still
+ * loads exactly as before, just without branch names.
+ */
+async function attachTransactionBranches(supabase: Awaited<ReturnType<typeof createClient>>, txs: LoyaltyTransaction[]): Promise<LoyaltyTransaction[]> {
+  const ids = [...new Set(txs.map((t) => t.branchId).filter((x): x is string => !!x))];
+  if (ids.length === 0) return txs;
+  const { data, error } = await supabase.from("partner_branches" as never).select("id, name, name_ar, name_so").in("id", ids);
+  if (error || !data) return txs;
+  const byId = new Map((data as unknown as { id: string; name: string; name_ar: string | null; name_so: string | null }[]).map((b) => [b.id, { name: b.name, nameAr: b.name_ar, nameSo: b.name_so }]));
+  return txs.map((t) => (t.branchId && byId.has(t.branchId) ? { ...t, branch: byId.get(t.branchId) } : t));
 }
 
 /**

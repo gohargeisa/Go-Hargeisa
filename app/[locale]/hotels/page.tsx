@@ -19,8 +19,16 @@ export async function generateMetadata({
 }: {
   params: { locale: Locale };
 }): Promise<Metadata> {
+  // English keeps its SEO title; /ar and /so reuse the page's own translated
+  // label + heading so the browser tab is not left in English.
+  let title = "Hotels in Hargeisa — Where to Stay";
+  if (locale !== "en") {
+    const tHero = await getTranslations({ locale: locale as Locale, namespace: "hero" });
+    const tHome = await getTranslations({ locale: locale as Locale, namespace: "home" });
+    title = `${tHero("hotelCardTitle")} — ${tHome("hotelsTitle")}`;
+  }
   return {
-    title: "Hotels in Hargeisa — Where to Stay",
+    title,
     description:
       "Browse the best hotels in Hargeisa, Somaliland, from business-friendly 4-star hotels to boutique stays. Prices, amenities, maps and reviews.",
     alternates: localeAlternates(locale as Locale, "/hotels"),

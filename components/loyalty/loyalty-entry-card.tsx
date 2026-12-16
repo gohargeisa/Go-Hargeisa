@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/i18n/format-number";
 import Link from "next/link";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
@@ -62,7 +63,7 @@ export function LoyaltyEntryCard({
         <span className={`text-[11px] font-bold uppercase tracking-[0.12em] ${iconOnly.label}`}>{programName}</span>
         {mode === "member" && (
           <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
-            {(points ?? 0).toLocaleString(locale)}
+            {formatNumber(points ?? 0, locale)}
           </span>
         )}
       </Link>
@@ -92,7 +93,7 @@ export function LoyaltyEntryCard({
         {mode === "member" ? (
           <span className="mt-0.5 flex items-baseline gap-2">
             <span className="font-display text-lg font-bold tabular-nums">
-              {t("pointsAmount", { points: (points ?? 0).toLocaleString(locale) })}
+              {t("pointsAmount", { points: formatNumber(points ?? 0, locale) })}
             </span>
             {tierLabel && <span className="text-xs font-semibold text-white/70">· {tierLabel}</span>}
           </span>

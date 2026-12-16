@@ -10,14 +10,20 @@ export async function createClient() {
     getPublicSupabaseAnonKey(),
     {
       cookies: {
-        get(name: string) {
-          return cookieStore.get(name)?.value;
+        getAll() {
+          return cookieStore.getAll();
         },
-        set(name: string, value: string, options: CookieOptions) {
-          cookieStore.set({ name, value, ...options });
-        },
-        remove(name: string, options: CookieOptions) {
-          cookieStore.set({ name, value: "", ...options });
+        setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
+          // Server Components cannot write cookies (Next throws there). A token
+          // refresh during rendering then simply isn't persisted on this request;
+          // middleware.ts refreshes the session and writes the cookies on every
+          // page request, so this is safe to ignore. Server Actions and Route
+          // Handlers can write, and do so normally.
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
+          } catch {
+            // Called from a Server Component — see above.
+          }
         },
       },
     }

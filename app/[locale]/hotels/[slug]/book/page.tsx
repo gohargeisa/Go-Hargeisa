@@ -2,19 +2,19 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
-import { getHotelBySlug } from "@/lib/data/hotels";
+import { getPublicHotelBySlug } from "@/lib/data/hotels";
 import { getHotelBookingCta } from "@/lib/utils/booking-cta";
 import { Breadcrumbs } from "@/components/shared/breadcrumbs";
 import { BookingForm } from "@/components/shared/booking-form";
-import { HOTELS_PRESENTATION_MODE, PRESENTATION_HOTEL_SLUG } from "@/lib/config/features";
 
 export async function generateMetadata({
   params: { locale, slug },
 }: {
   params: { locale: Locale; slug: string };
 }): Promise<Metadata> {
-  const hotel = await getHotelBySlug(slug, locale);
-  if (!hotel) return {};
+  const hotel = await getPublicHotelBySlug(slug, locale);
+  // Real 404 status (see the hotel detail page's generateMetadata).
+  if (!hotel) notFound();
   return { title: { absolute: `Book ${hotel.name} — Go Hargeisa` }, robots: { index: false } };
 }
 
@@ -25,9 +25,8 @@ export default async function HotelBookingPage({
   params: { locale: Locale; slug: string };
   searchParams: { room?: string };
 }) {
-  const hotel = await getHotelBySlug(slug, locale);
+  const hotel = await getPublicHotelBySlug(slug, locale);
   if (!hotel) notFound();
-  if (HOTELS_PRESENTATION_MODE && slug !== PRESENTATION_HOTEL_SLUG) notFound();
 
   const t = await getTranslations("common");
   const tNav = await getTranslations("nav");
