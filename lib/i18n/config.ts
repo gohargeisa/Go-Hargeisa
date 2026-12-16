@@ -18,7 +18,7 @@ export const localeConfig: Record<Locale, LocaleMeta> = {
   en: {
     label: "English",
     dir: "ltr",
-    flagSrc: "/flags/uk.png",
+    flagSrc: "/flags/uk-64.png",
   },
   ar: {
     label: "العربية",
@@ -28,7 +28,7 @@ export const localeConfig: Record<Locale, LocaleMeta> = {
   so: {
     label: "Somaliland",
     dir: "ltr",
-    flagSrc: "/flags/somaliland.png",
+    flagSrc: "/flags/somaliland-64.png",
   },
 };
 

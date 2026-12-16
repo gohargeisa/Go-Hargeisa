@@ -254,7 +254,7 @@ export default async function LocaleLayout({
                   <PullToRefreshIndicator />
                   <RecentlyViewedTracker />
                   <OfflineFavoritesSheet />
-                  <BottomNav locale={currentLocale} />
+                  <BottomNav locale={currentLocale} signedIn={initialUser !== null} />
                   <CartDrawer locale={currentLocale} />
                   </MobileActionBarProvider>
                 </CartProvider>

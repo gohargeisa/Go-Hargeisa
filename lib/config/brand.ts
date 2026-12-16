@@ -12,7 +12,8 @@
  * non-breaking cache-bust that doesn't rename or move any file.
  *
  * When you replace any `public/images/logo*` or `og-image.png` file:
- *   → bump LOGO_VERSION here. Nothing else to change.
+ *   → bump LOGO_VERSION here, and re-run `node scripts/build-display-images.mjs`
+ *     (light/dark below are smaller display copies of logo-web(-dark).png).
  */
 const LOGO_VERSION = "2";
 
@@ -20,9 +21,9 @@ const v = (path: string) => `${path}?v=${LOGO_VERSION}`;
 
 export const BRAND_LOGO = {
   /** Full-colour wordmark — use on light / white surfaces. */
-  light: v("/images/logo-web.png"),
+  light: v("/images/logo-web-480.webp"),
   /** White knockout wordmark — use on dark / hero / photo surfaces. */
-  dark: v("/images/logo-web-dark.png"),
+  dark: v("/images/logo-web-dark-480.webp"),
   /** Compact mark (wordmark, no tagline) — splash overlay / tight lockups. */
   mark: v("/images/logo-mark.png"),
   /** Master logo — Open Graph / social card, print, large canvases. */

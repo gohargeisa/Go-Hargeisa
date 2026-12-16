@@ -16,12 +16,18 @@ export function ServiceWorkerRegister() {
     // fixed in sw.js — see its own comments) until they happen to close
     // every tab on this origin or manually clear site data. Reloading once
     // when control actually changes hands is the standard fix: the `reloaded`
-    // guard keeps it to exactly one reload per update (including the very
-    // first install, where clients.claim() also fires this once — an
-    // accepted, common tradeoff, not a bug).
+    // guard keeps it to exactly one reload per update.
+    //
+    // First visit: there is no old worker, so the page was loaded straight
+    // from the network and is already current. clients.claim() still fires
+    // `controllerchange` once when the new worker takes over — reloading
+    // then only downloaded the whole page a second time for every new
+    // visitor. `hadController` is read before registering, so only a real
+    // old -> new handover reloads.
+    const hadController = navigator.serviceWorker.controller !== null;
     let reloaded = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloaded) return;
+      if (!hadController || reloaded) return;
       reloaded = true;
       window.location.reload();
     });

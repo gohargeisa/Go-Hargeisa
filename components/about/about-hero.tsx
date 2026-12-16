@@ -118,7 +118,7 @@ export function AboutHero({
             variants={fadeUp}
             className="mt-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 backdrop-blur-md"
           >
-            <Image src="/flags/somaliland.png" alt="" width={20} height={13} className="h-3.5 w-auto rounded-[2px] object-cover" />
+            <Image src="/flags/somaliland-64.png" alt="" width={20} height={13} className="h-3.5 w-auto rounded-[2px] object-cover" />
             <span className="text-xs font-semibold text-white/85">{localityLabel}</span>
           </m.div>
         )}

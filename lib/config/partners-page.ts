@@ -34,7 +34,7 @@ const ENTRIES: Record<string, Omit<PartnersPageEntry, "partner">> = {
   "restaurants:excellence-cafe": {
     name: "Excellence Café",
     path: "/restaurants/excellence-cafe",
-    logo: "/images/partners/excellence-cafe/logo.png",
+    logo: "/images/partners/excellence-cafe/logo-240.webp",
     cover: getHomepageCardImage("restaurants", "excellence-cafe") ?? "/images/partners/excellence-cafe/atmosphere/terrace-dining-wide.jpg",
     coverPosition: "object-center",
     description: { namespace: "excellenceCafe", key: "heroTagline" },
@@ -52,8 +52,8 @@ const ENTRIES: Record<string, Omit<PartnersPageEntry, "partner">> = {
   "city_services:flormar-hargeisa": {
     name: "Flormar Hargeisa",
     path: "/city-services/flormar-hargeisa",
-    logo: "/images/partners/flormar/logo-v2.png",
-    cover: "/images/partners/flormar/hero.png",
+    logo: "/images/partners/flormar/logo-v2-240.webp",
+    cover: "/images/partners/flormar/hero-card.webp",
     coverPosition: "object-[72%_60%]",
     description: { namespace: "flormarPreview", key: "storeInfoTagline" },
     category: {

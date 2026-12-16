@@ -43,7 +43,7 @@ export function BottomNavSpacer() {
   return <div aria-hidden="true" data-global-bottom-nav className="h-[calc(5.5rem+env(safe-area-inset-bottom))] lg:hidden" />;
 }
 
-export function BottomNav({ locale }: { locale: Locale }) {
+export function BottomNav({ locale, signedIn = false }: { locale: Locale; signedIn?: boolean }) {
   const t = useTranslations("bottomNav");
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -70,6 +70,12 @@ export function BottomNav({ locale }: { locale: Locale }) {
   // /auth/login?next=... server-side (requireUser() in lib/supabase/
   // guards.ts) — no need to build that redirect ourselves here.
   const dashboardHref = (tab: string) => `/${locale}/dashboard?tab=${tab}`;
+  // Signed-out visitors: every prefetch of a /dashboard tab only came back as
+  // a redirect to the login page (3-6 wasted requests per page view), so
+  // prefetch the dashboard tabs for signed-in users only. `signedIn` comes
+  // from the server-resolved user in the locale layout; a stale value only
+  // skips or adds a prefetch, it never changes where a tap leads.
+  const isDashboardHref = (href: string) => href.startsWith(`/${locale}/dashboard`);
 
   const items: {
     key: string;
@@ -128,7 +134,7 @@ export function BottomNav({ locale }: { locale: Locale }) {
 
         if (href) {
           return (
-            <Link key={key} href={href} aria-label={label} aria-current={active ? "page" : undefined} className="active:scale-90 transition-transform ease-premium">
+            <Link key={key} href={href} prefetch={isDashboardHref(href) && !signedIn ? false : undefined} aria-label={label} aria-current={active ? "page" : undefined} className="active:scale-90 transition-transform ease-premium">
               {content}
             </Link>
           );
