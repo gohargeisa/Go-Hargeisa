@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3001",
+    "dev:local-test": "node scripts/dev-local-test.mjs",
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "next lint",
-    "seed": "tsx scripts/seed.ts",
+    "seed": "node -e \"console.error('npm run seed is disabled: it could overwrite production hotel and partner data (see scripts/seed.ts).');process.exit(1)\"",
     "seed:village-menu": "tsx scripts/seed-village-menu.ts",
     "update:village-menu-images": "tsx scripts/update-village-menu-images.ts",
     "mobile:assets": "node scripts/generate-mobile-assets.mjs",
