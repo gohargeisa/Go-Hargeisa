@@ -105,7 +105,10 @@ Open `http://localhost:3000` — you'll be redirected to `/en`. Try `/ar` and `/
    NEXT_PUBLIC_SUPABASE_ANON_KEY=...
    SUPABASE_SERVICE_ROLE_KEY=...
    ```
-4. Seed sample data: `npm run seed`.
+4. Do **not** seed a hosted project: `npm run seed` is permanently disabled, because it wrote
+   mock listings into whichever project `.env.local` pointed at (usually production). For
+   local test data, run the local Supabase stack and start the site with
+   `npm run dev:local-test` (setup in `scripts/env.test.local.example`).
 5. Restart the dev server — the site now reads and writes real data everywhere.
 6. Make yourself an admin so you can access `/admin`:
    ```sql
