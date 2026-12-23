@@ -155,6 +155,9 @@ export type OrderableListingType = "city_service" | "service" | "cafe" | "restau
 /** Phase 4 Catalog/Product Engine — polymorphic owner (listingType/listingId),
  * same pattern as reviews/business_metric_events. Serves every vertical in
  * OrderableListingType through one table (no per-category products table). */
+/** The only stock information customers get: Available / Fewer than 5 left / Sold out. */
+export type ProductStockLevel = "available" | "low" | "out";
+
 export interface Product {
   id: string;
   listingType: OrderableListingType;
@@ -195,8 +198,10 @@ export interface Product {
    * row instead of guessing by name. Not customer-facing UI unless a
    * partner surface chooses to show it. */
   sku?: string;
-  /** Optional on-hand count from the source inventory system — informational only. */
-  stockQuantity?: number;
+  /** Customer-safe stock state derived server-side from `products.stock_quantity`
+   * (lib/products/stock-level.ts). The exact count is never sent to the browser;
+   * undefined = not counted. */
+  stockLevel?: ProductStockLevel;
   /** Structured variants (shade/color/finish/size combinations) — present
    * only for products that actually have them (e.g. a lipstick with 12
    * shades). Absent/empty means "just this one product", identical to

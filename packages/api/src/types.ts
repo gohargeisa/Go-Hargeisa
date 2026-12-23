@@ -398,7 +398,8 @@ export interface ProductDTO {
   isFeatured: boolean;
   size: string | null;
   sku: string | null;
-  stockQuantity: number | null;
+  /** Available / Fewer than 5 left / Sold out — the exact count is never sent. null = not counted. */
+  stockLevel: "available" | "low" | "out" | null;
   variants: ProductVariantDTO[];
   options: ProductOptionDTO[];
   /** Already merged server-side: this product's own product_addons rows

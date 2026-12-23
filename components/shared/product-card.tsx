@@ -80,6 +80,8 @@ export function ProductCard({
   const name = productLocalizedName(product, locale);
   const validAddons = getValidAddonsForProduct(product, business);
   const hasVariants = (product.variants?.length ?? 0) > 0;
+  // Counted and none left (customer-safe state only — see lib/products/stock-level.ts).
+  const soldOut = product.stockLevel === "out";
   const hasOptions = (product.options?.length ?? 0) > 0;
   // A variant product (e.g. a lipstick with 5 shades) or one with its own
   // configurable options (a cake's writing text, a latte's milk type) can
@@ -88,7 +90,7 @@ export function ProductCard({
   // the shopper actually wants. Routes to the same "View details" flow
   // addon-bearing products already use, where ProductDetailModal's
   // ProductVariantSelector/ProductOptionsForm collect it first.
-  const canQuickAdd = product.isAvailable && product.price != null && validAddons.length === 0 && !hasVariants && !hasOptions;
+  const canQuickAdd = product.isAvailable && !soldOut && product.price != null && validAddons.length === 0 && !hasVariants && !hasOptions;
   // Opt-in by data: only appears when the business has a real WhatsApp
   // number on file (AddToCartBusiness.whatsapp) AND this product has no
   // price — see toWhatsAppHref/AddToCartBusiness for why nothing is ever
@@ -103,7 +105,7 @@ export function ProductCard({
   // shade/option/add-on product routes to the detail view (shade selector →
   // add) instead, so nothing is ever added without its shade; out of stock /
   // no price ⇒ disabled.
-  const canPurchase = product.isAvailable && product.price != null && product.stockQuantity !== 0;
+  const canPurchase = product.isAvailable && product.price != null && !soldOut;
   // Phones (< sm): a half-card-wide button is ~70px — too narrow for an
   // icon beside the label — so the icon stacks above the label there; from
   // `sm` up it's the usual inline icon + label pill.
@@ -224,9 +226,9 @@ export function ProductCard({
             <p className="mt-2 text-xs font-semibold text-primary-700 dark:text-primary-300">{t("viewDetails")}</p>
           ) : null}
 
-          {!product.isAvailable && (
+          {(!product.isAvailable || soldOut) && (
             <p className="mt-2 inline-block rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-400/15 dark:text-red-300">
-              {t("unavailable")}
+              {product.isAvailable ? t("soldOut") : t("unavailable")}
             </p>
           )}
         </button>
@@ -261,9 +263,9 @@ export function ProductCard({
               -{pricing.discountPercent}%
             </span>
           )}
-          {!product.isAvailable && (
+          {(!product.isAvailable || soldOut) && (
             <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-black/60 py-1 text-center text-xs font-bold text-white">
-              {t("unavailable")}
+              {product.isAvailable ? t("soldOut") : t("unavailable")}
             </span>
           )}
           {onToggleWishlist && (
@@ -384,9 +386,9 @@ export function ProductCard({
             className="object-cover transition-transform duration-300 group-hover:scale-105"
             fallback={imageFallback}
           />
-          {!product.isAvailable && (
+          {(!product.isAvailable || soldOut) && (
             <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-center text-[11px] font-bold text-white">
-              {t("unavailable")}
+              {product.isAvailable ? t("soldOut") : t("unavailable")}
             </span>
           )}
         </button>
@@ -455,9 +457,9 @@ export function ProductCard({
             <Star size={13} aria-hidden="true" fill="currentColor" />
           </span>
         )}
-        {!product.isAvailable && (
+        {(!product.isAvailable || soldOut) && (
           <span className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center text-xs font-bold text-white">
-            {t("unavailable")}
+            {product.isAvailable ? t("soldOut") : t("unavailable")}
           </span>
         )}
       </button>

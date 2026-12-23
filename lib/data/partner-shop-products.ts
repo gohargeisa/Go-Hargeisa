@@ -81,7 +81,7 @@ export function shopSectionsCount(s: PartnerShopSections): number {
 }
 
 /** True when a product may be shown on the homepage (see the module comment). */
-export function isShowableProduct(p: Pick<Product, "isHidden" | "isAvailable" | "image" | "price" | "stockQuantity">): boolean {
+export function isShowableProduct(p: Pick<Product, "isHidden" | "isAvailable" | "image" | "price" | "stockLevel">): boolean {
   return (
     !p.isHidden &&
     p.isAvailable &&
@@ -89,7 +89,7 @@ export function isShowableProduct(p: Pick<Product, "isHidden" | "isAvailable" | 
     typeof p.price === "number" &&
     Number.isFinite(p.price) &&
     p.price > 0 &&
-    p.stockQuantity !== 0
+    p.stockLevel !== "out"
   );
 }
 

@@ -160,7 +160,9 @@ export function ProductDetailModal({
   // in that case (an empty left column would defeat the point).
   const hasPhotos = photos.length > 0;
   const displayPrice = activeVariant?.price ?? product.price;
-  const isOrderable = (activeVariant ? activeVariant.isAvailable : product.isAvailable) && displayPrice != null;
+  // Counted and none left — same rule as ProductCard's disabled Add to Cart (state only, never a number).
+  const soldOut = product.stockLevel === "out";
+  const isOrderable = (activeVariant ? activeVariant.isAvailable : product.isAvailable) && !soldOut && displayPrice != null;
   // Sale pricing only applies to the base product's own price — a variant
   // (e.g. "12 Burgundy" priced differently from "09 Rosewood") has no
   // discount math of its own, so this intentionally stays hidden once a
@@ -229,7 +231,7 @@ export function ProductDetailModal({
             )}
             {!isOrderable && (
               <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-400/15 dark:text-red-300">
-                {activeVariant && !activeVariant.isAvailable ? t("outOfStock") : t("unavailable")}
+                {activeVariant && !activeVariant.isAvailable ? t("outOfStock") : soldOut ? t("soldOut") : t("unavailable")}
               </span>
             )}
           </div>
@@ -259,16 +261,16 @@ export function ProductDetailModal({
               is byte-for-byte unchanged. For a product WITH shades the
               per-shade breakdown already sits in the variant selector's
               header, so this line only speaks for a simple, single-SKU
-              product: an honest "In stock" / "Only N left" driven straight
-              off `is_available` + `stock_quantity`. The negative case is
-              already covered by the "Out of stock" badge above. */}
+              product: "In stock" / "Fewer than 5 left" from the server-side
+              3-state `stockLevel` (the exact count never reaches the
+              browser). Sold out is covered by the badge above. */}
           {spacious && !hasVariants && isOrderable && (
             (() => {
-              const low = product.stockQuantity != null && product.stockQuantity > 0 && product.stockQuantity <= 5;
+              const low = product.stockLevel === "low";
               return (
                 <p className={`flex items-center gap-1.5 text-sm font-semibold ${low ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}`}>
                   <span className={`h-2 w-2 shrink-0 rounded-full ${low ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
-                  {low ? t("lowStockLeft", { count: product.stockQuantity! }) : t("inStock")}
+                  {low ? t("lowStockFew") : t("inStock")}
                 </p>
               );
             })()

@@ -36,6 +36,7 @@ import { readOfficialCatalogue, readOverrides, type OfficialProduct } from "@/li
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { computeFlormarBoundedViews, type FlormarBoundedViews } from "@/lib/utils/flormar-discovery";
 import { enrichFlormarProduct } from "@/lib/utils/flormar-product-enrichment";
+import { productStockLevel } from "@/lib/products/stock-level";
 import type { Locale } from "@/lib/i18n/config";
 import type { Category, CityService, Product, ProductCategory, ProductVariant } from "@/types";
 
@@ -222,7 +223,7 @@ function assemble(locale: Locale): Assembled {
         isHidden: o.isHidden ?? false,
         isFeatured: match?.isFeatured ?? false,
         sortOrder: match ? match.rankInPartner : 1000 + i,
-        stockQuantity: match?.stockQuantity ?? undefined,
+        stockLevel: productStockLevel(match?.stockQuantity),
         size: volume && !/^0\s/.test(volume) ? volume : undefined,
         sku: base8(p.code) || undefined,
         variants: variants.length > 0 ? variants : undefined,

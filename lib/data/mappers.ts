@@ -1,6 +1,7 @@
 import type { Database } from "@/types/database";
 // Partner presentation is limited to the approved partners (display only; is_partner in the DB is unchanged).
 import { isApprovedPartner } from "@/lib/config/approved-partners";
+import { productStockLevel } from "@/lib/products/stock-level";
 import type { Hotel, HotelRoom, Restaurant, Cafe, Service, Attraction, EventItem, CityService, Article, GalleryImage, Review, BusinessOffer, MediaVideo, Notification, NotificationCategory, NotificationSeverity, Category, Product, ProductVariant, ProductOption, ProductAddon, TaxPolicy, Department, Doctor, Appointment, OpeningHoursGroup, RestaurantMenuItem, TableReservation, ProductOrder, OrderItem, BusinessAccessGrant, BusinessPermissions, TeamPlatformPermissionsGrant, PlatformPermissions, HonoraryMember, OrderableListingType, PurchaseRequest, PurchaseRequestStatusHistoryEntry, EventRequest, EventRequestStatusHistoryEntry } from "@/types";
 
 type HotelRow = Database["public"]["Tables"]["hotels"]["Row"];
@@ -911,7 +912,10 @@ export function mapProduct(row: ProductRow): Product {
     updatedAt: row.updated_at,
     size: row.size ?? undefined,
     sku: row.sku ?? undefined,
-    stockQuantity: row.stock_quantity ?? undefined,
+    // Only the 3-state level leaves the server — the exact count is never put on a Product.
+    // 20261224000002 moves the exact count to a private table and keeps only stock_state public;
+    // before that migration stock_state is absent and the legacy count is used (works either way).
+    stockLevel: row.stock_state ?? productStockLevel(row.stock_quantity),
   };
 }
 

@@ -388,6 +388,8 @@ type ProductRow = {
   sort_order: number; created_at: string; updated_at: string;
   size: string | null;
   sku: string | null; stock_quantity: number | null;
+  /** 20261224000002: customer-safe state; stock_quantity is always NULL when read after it. */
+  stock_state: "available" | "low" | "out" | null;
 };
 
 type ProductVariantRow = {

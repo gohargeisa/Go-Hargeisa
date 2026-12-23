@@ -459,7 +459,7 @@ export function toProductDTO(
     isFeatured: p.isFeatured,
     size: p.size ?? null,
     sku: p.sku ?? null,
-    stockQuantity: p.stockQuantity ?? null,
+    stockLevel: p.stockLevel ?? null,
     variants: (p.variants ?? []).map((v) => toProductVariantDTO(v, locale)),
     options: (p.options ?? []).map((o) => toProductOptionDTO(o, locale)),
     addons: mergedAddons.map((a) => toProductAddonDTO(a, locale)),
