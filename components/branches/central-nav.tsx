@@ -89,7 +89,7 @@ export function CentralNav({
     <>
       {/* md+: tabs that do not fit wrap to a second row instead of being clipped (the last tab carries the
           count badge). Phones keep the horizontal swipe. */}
-      <nav className="mt-5 flex gap-1 overflow-x-auto border-b border-ink/8 dark:border-white/10 md:flex-wrap md:overflow-x-visible" aria-label={branchConsoleText("centralTitle", locale)} data-testid="central-nav">
+      <nav className="gh-console-nav mt-5 flex gap-1 overflow-x-auto border-b border-ink/8 dark:border-white/10 md:flex-wrap md:overflow-x-visible" aria-label={branchConsoleText("centralTitle", locale)} data-testid="central-nav">
         {ITEMS.map((it) => (
           <Link
             key={it.key}

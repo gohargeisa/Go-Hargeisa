@@ -9,7 +9,7 @@ import { getCartTaxPreview, type CartTaxPreview } from "@/lib/actions/tax";
 import { lineTotal, taxableLineAmount, localizedItemName } from "@/lib/cart/types";
 import { FLOWER_SPECIALTY_CATEGORIES } from "@/lib/config/product-categories";
 import { hargeisaTodayIso } from "@/lib/utils/hargeisa-date";
-import { branchCity, branchName, isBranchOrderable, unavailableCartItemKeys, type CartBranch } from "@/lib/branches/types";
+import { branchCity, branchName, isBranchOrderable, lowStockCartItemKeys, unavailableCartItemKeys, type CartBranch } from "@/lib/branches/types";
 
 const inputClass =
   "w-full rounded-xl border border-ink/12 bg-transparent px-3.5 py-2.5 text-sm outline-none focus:border-primary dark:border-white/15";
@@ -54,6 +54,9 @@ export function CheckoutForm({ locale }: { locale: string }) {
   const selectedBranch = branches.find((b) => b.value === cart.cart.selectedBranch && isBranchOrderable(b)) ?? null;
   const fulfillmentCity = selectedBranch?.value ?? null;
   const unavailableKeys = selectedBranch ? unavailableCartItemKeys(selectedBranch, cart.cart.items) : [];
+  // Fewer than 5 left at the chosen store: a hint only (customers never see the real quantity). The
+  // database still checks the exact quantity when the order is placed.
+  const lowKeys = selectedBranch ? lowStockCartItemKeys(selectedBranch, cart.cart.items) : [];
   const chosenBranchLabel = (b: CartBranch) => branchName(b, locale);
   // Pickup/delivery offered by the chosen store: only what it has configured
   // (a branch without explicit flags — the pre-migration static list — keeps
@@ -191,10 +194,16 @@ export function CheckoutForm({ locale }: { locale: string }) {
                 {item.selectedOptions.map((o) => `${o.label}: ${o.valueLabel}`).join(" · ")}
               </p>
             )}
-            {unavailableKeys.includes(item.key) && (
+            {unavailableKeys.includes(item.key) ? (
               <p className="text-xs font-semibold text-red-600" data-testid="item-not-at-store">
-                {t("itemNotAtStore")}
+                {selectedBranch?.stockStates ? t("itemSoldOutAtStore") : t("itemNotAtStore")}
               </p>
+            ) : (
+              lowKeys.includes(item.key) && (
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300" data-testid="item-low-stock">
+                  {t("itemLowStock")}
+                </p>
+              )
             )}
           </div>
         ))}

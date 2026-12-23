@@ -6,7 +6,9 @@ import { requireUser } from "@/lib/supabase/guards";
 import { createClient } from "@/lib/supabase/server";
 import { getBranchRole, getMyAccessibleBranches, roleAtLeast } from "@/lib/auth/branch-access";
 import { mapBranchRow } from "@/lib/data/branches";
-import { getBranchCatalog, getBranchOrders, getBranchStaff, getPreviewBranchCatalog, getReturnsForBranches, type BranchCatalogRow, type BranchStaffRow } from "@/lib/data/branch-console";
+import { getBranchCatalog, getBranchOrders, getBranchStaff, getBranchStockMovements, getBranchStockSummary, getPreviewBranchCatalog, getReturnsForBranches, type BranchCatalogRow, type BranchStaffRow, type BranchStockMovementRow } from "@/lib/data/branch-console";
+import type { BranchStockSummary } from "@/lib/branches/stock";
+import { BranchStockLog } from "@/components/branches/stock-log";
 import { buildBranchReport } from "@/lib/branches/report";
 import { previewConsole, previewRole } from "@/lib/branches/console-context";
 import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
@@ -107,6 +109,9 @@ export default async function BranchDashboardPage({
   if (tab === "inventory") catalog = preview ? (getPreviewBranchCatalog(branch, locale) ?? []) : await getBranchCatalog(branch);
   if (!preview && tab === "staff") staff = await getBranchStaff(branch.id);
   const returns = !preview && tab === "reports" ? await getReturnsForBranches([branch.id]) : [];
+  // Stock history (stock tab) and counted-stock summary (reports): read-only for every branch role here.
+  const stockLog: BranchStockMovementRow[] | "unavailable" | "failed" | null = !preview && tab === "inventory" ? await getBranchStockMovements(branch) : null;
+  const stockSummary: BranchStockSummary | null = !preview && tab === "reports" ? await getBranchStockSummary(branch.id) : null;
   const report = buildBranchReport(branch.id, orders, Date.now(), returns);
 
   return (
@@ -138,7 +143,7 @@ export default async function BranchDashboardPage({
         )}
       </div>
 
-      <nav className="mt-5 flex gap-1 overflow-x-auto border-b border-ink/8 dark:border-white/10" aria-label={nameOf(branch, locale)}>
+      <nav className="gh-console-nav mt-5 flex gap-1 overflow-x-auto border-b border-ink/8 dark:border-white/10" aria-label={nameOf(branch, locale)}>
         {tabs.map((tb) => (
           <Link
             key={tb}
@@ -175,7 +180,10 @@ export default async function BranchDashboardPage({
             <ProductOrdersTable listingType={branch.listingType as OrderableListingType} listingId={branch.listingId} orders={orders} revalidatePath={path} branchId={branch.id} permissions={orderPermissions} />
           ))}
         {tab === "inventory" && (
-          <BranchCatalogManager branchId={branch.id} rows={catalog} locale={locale} canManage={canManage} canEditPrices={isCentral} readOnly={!!preview} revalidate={path} />
+          <>
+            <BranchCatalogManager branchId={branch.id} rows={catalog} locale={locale} canManage={canManage} canEditPrices={isCentral} readOnly={!!preview} revalidate={path} />
+            {stockLog !== null && <BranchStockLog rows={stockLog} locale={locale} />}
+          </>
         )}
         {tab === "staff" && (
           <BranchStaffManager
@@ -201,9 +209,16 @@ export default async function BranchDashboardPage({
                 ["completedSales", formatCurrency(report.completedRevenue, locale, report.currency)],
                 ["returnsAmount", formatCurrency(report.returnsAmount, locale, report.currency)],
                 ["netSales", formatCurrency(report.netSales, locale, report.currency)],
+                ...(stockSummary
+                  ? ([
+                      ["stockTrackedItems", formatNumber(stockSummary.tracked, locale)],
+                      ["stockLowItems", formatNumber(stockSummary.low, locale)],
+                      ["stockOutItems", formatNumber(stockSummary.out, locale)],
+                    ] as const)
+                  : []),
               ] as const
             ).map(([k, v]) => (
-              <div key={k} className="rounded-xl2 border border-ink/8 p-4 dark:border-white/10">
+              <div key={k} className="rounded-xl2 border border-ink/8 p-4 dark:border-white/10" data-report-metric={k}>
                 <dt className="text-xs text-ink/50 dark:text-sand/50">{m(k)}</dt>
                 <dd className="mt-1 text-xl font-bold">{v}</dd>
               </div>

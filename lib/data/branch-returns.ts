@@ -24,7 +24,25 @@ export interface ReturnRecordView {
   reason: string;
   recordedAt: string;
   recordedByName: string;
-  items: { productName: string; variantName?: string; quantity: number; unitValue: number }[];
+  items: {
+    /** branch_order_return_items.id (absent in local preview samples). */
+    returnItemId?: string;
+    productName: string;
+    variantName?: string;
+    quantity: number;
+    unitValue: number;
+    /** The stock decision for this returned item, null = not decided yet. */
+    decision?: ReturnStockDecisionView | null;
+  }[];
+}
+
+/** Back to stock or not — recorded once per returned item (20261224000001). */
+export interface ReturnStockDecisionView {
+  restocked: boolean;
+  quantity: number;
+  byName: string;
+  at: string;
+  note: string | null;
 }
 
 export interface StatusAuditView {
@@ -46,6 +64,8 @@ export interface ReturnOrderDetail {
   returns: ReturnRecordView[];
   audit: StatusAuditView[];
   returnedAmount: number;
+  /** "supported" = stock decisions can be shown/recorded; "unavailable" = the stock migration is not applied here; "failed" = could not be read. */
+  stockDecisions?: "supported" | "unavailable" | "failed";
 }
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -96,16 +116,31 @@ export async function getReturnOrderDetail(orderId: string, allowedBranchIds: st
   const [{ data: retRows }, { data: auditRows }] = await Promise.all([
     supabase
       .from("branch_order_returns" as never)
-      .select("id, amount, reason, recorded_at, recorded_by, branch_order_return_items(order_item_id, quantity, unit_value, product_name, variant_name)")
+      .select("id, amount, reason, recorded_at, recorded_by, branch_order_return_items(id, order_item_id, quantity, unit_value, product_name, variant_name)")
       .eq("order_id", orderId)
       .order("recorded_at", { ascending: true }),
     supabase.from("branch_order_status_audit" as never).select("previous_status, new_status, changed_at, changed_by").eq("order_id", orderId).order("changed_at", { ascending: true }),
   ]);
-  type RetRow = { id: string; amount: number; reason: string; recorded_at: string; recorded_by: string; branch_order_return_items: { order_item_id: string; quantity: number; unit_value: number; product_name: string; variant_name: string | null }[] };
+  type RetRow = { id: string; amount: number; reason: string; recorded_at: string; recorded_by: string; branch_order_return_items: { id: string; order_item_id: string; quantity: number; unit_value: number; product_name: string; variant_name: string | null }[] };
   type AuditRow = { previous_status: string; new_status: string; changed_at: string; changed_by: string | null };
   const rets = ((retRows ?? []) as unknown as RetRow[]);
   const audits = ((auditRows ?? []) as unknown as AuditRow[]);
-  const people = [...new Set([...rets.map((r) => r.recorded_by), ...audits.map((a) => a.changed_by).filter((x): x is string => !!x)])];
+  // Stock decisions per returned item (20261224000001). The table may not exist yet where the stock
+  // migration is not applied: then decisions are simply not offered ("unavailable").
+  const returnItemIds = rets.flatMap((r) => (r.branch_order_return_items ?? []).map((it) => it.id));
+  type DecisionRow = { return_item_id: string; reason: "return_restocked" | "return_not_restocked"; delta: number; actor: string | null; created_at: string; note: string | null };
+  let decisions: DecisionRow[] = [];
+  let stockDecisions: "supported" | "unavailable" | "failed" = "supported";
+  const probe = await supabase
+    .from("branch_stock_movements" as never)
+    .select("return_item_id, reason, delta, actor, created_at, note")
+    .in("return_item_id", returnItemIds.length ? returnItemIds : ["00000000-0000-0000-0000-000000000000"])
+    .in("reason", ["return_restocked", "return_not_restocked"]);
+  if (probe.error) stockDecisions = probe.error.code === "42P01" || probe.error.code === "PGRST205" ? "unavailable" : "failed";
+  else decisions = (probe.data ?? []) as unknown as DecisionRow[];
+  const decisionByItem = new Map(decisions.map((d) => [d.return_item_id, d]));
+
+  const people = [...new Set([...rets.map((r) => r.recorded_by), ...audits.map((a) => a.changed_by).filter((x): x is string => !!x), ...decisions.map((d) => d.actor).filter((x): x is string => !!x)])];
   // Names via branch_people_names() (security review H4): checked in the
   // database for THIS branch; only people who acted on this branch resolve.
   const nameOf = await getBranchPeopleNames(supabase, { listingType: o.listing_type, listingId: o.listing_id, branchId: o.branch_id }, people);
@@ -137,10 +172,21 @@ export async function getReturnOrderDetail(orderId: string, allowedBranchIds: st
       reason: r.reason,
       recordedAt: r.recorded_at,
       recordedByName: nameOf.get(r.recorded_by) ?? "—",
-      items: (r.branch_order_return_items ?? []).map((it) => ({ productName: it.product_name, variantName: it.variant_name ?? undefined, quantity: it.quantity, unitValue: num(it.unit_value) })),
+      items: (r.branch_order_return_items ?? []).map((it) => {
+        const d = decisionByItem.get(it.id);
+        return {
+          returnItemId: it.id,
+          productName: it.product_name,
+          variantName: it.variant_name ?? undefined,
+          quantity: it.quantity,
+          unitValue: num(it.unit_value),
+          decision: d ? { restocked: d.reason === "return_restocked", quantity: d.delta, byName: d.actor ? nameOf.get(d.actor) ?? "—" : "—", at: d.created_at, note: d.note } : null,
+        };
+      }),
     })),
     audit: audits.map((a) => ({ previousStatus: a.previous_status, newStatus: a.new_status, changedAt: a.changed_at, changedByName: a.changed_by ? nameOf.get(a.changed_by) ?? "—" : "—" })),
     returnedAmount,
+    stockDecisions,
   };
 }
 

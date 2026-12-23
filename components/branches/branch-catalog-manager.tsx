@@ -4,7 +4,8 @@ import { useMemo, useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2 } from "lucide-react";
-import { setBranchProductAvailability, setBranchVariantAvailability, updateSharedPrice } from "@/lib/actions/branches";
+import { adjustBranchStock, setBranchProductAvailability, setBranchVariantAvailability, updateSharedPrice, type StockActionResult } from "@/lib/actions/branches";
+import { parseStockInput, summarizeStock } from "@/lib/branches/stock";
 import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import { formatNumber } from "@/lib/i18n/format-number";
 import type { BranchCatalogRow } from "@/lib/data/branch-console";
@@ -65,26 +66,97 @@ function PriceField({ value, onSave, disabled, testId }: { value: number | null;
   );
 }
 
-function StockField({ value, onSave, disabled, label }: { value: number | null; onSave: (v: number | null) => void; disabled?: boolean; label: string }) {
+/**
+ * This branch's counted quantity for one product or shade. Empty = not counted (availability only).
+ * Saved explicitly (button), with an optional reason that goes into the stock history. Branch staff
+ * see the number read-only.
+ */
+function StockField({
+  value,
+  onSave,
+  disabled,
+  label,
+  noteLabel,
+  saveLabel,
+  invalidLabel,
+  notTrackedLabel,
+  testId,
+}: {
+  value: number | null;
+  onSave: (v: number | null, note: string) => Promise<boolean>;
+  disabled?: boolean;
+  label: string;
+  noteLabel: string;
+  saveLabel: string;
+  invalidLabel: string;
+  notTrackedLabel: string;
+  testId?: string;
+}) {
   const initial = value != null ? String(value) : "";
   const [draft, setDraft] = useState(initial);
+  const [note, setNote] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const changed = draft.trim() !== initial;
+  if (disabled && !changed) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink/65 dark:text-sand/65" data-testid={testId ? `${testId}-readonly` : undefined}>
+        {label}: <span className="text-sm tabular-nums text-ink dark:text-sand">{value != null ? value : notTrackedLabel}</span>
+      </span>
+    );
+  }
   return (
-    <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink/65 dark:text-sand/65">
-      {label}
-      <input
-        type="number"
-        min={0}
-        step={1}
-        inputMode="numeric"
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft.trim() !== initial) onSave(draft.trim() === "" ? null : Math.max(0, Math.floor(Number(draft))));
-        }}
-        className="h-8 w-16 rounded-lg border border-ink/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
-      />
-    </label>
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink/65 dark:text-sand/65">
+        {label}
+        <input
+          type="text"
+          inputMode="numeric"
+          dir="ltr"
+          value={draft}
+          disabled={disabled}
+          placeholder="—"
+          aria-invalid={invalid}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setInvalid(false);
+          }}
+          className={`h-8 w-16 rounded-lg border bg-white px-2 text-sm tabular-nums dark:bg-white/5 ${invalid ? "border-red-500" : "border-ink/15 dark:border-white/15"}`}
+          data-testid={testId}
+        />
+      </label>
+      {changed && (
+        <>
+          <input
+            type="text"
+            value={note}
+            maxLength={500}
+            disabled={disabled}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={noteLabel}
+            aria-label={noteLabel}
+            className="h-8 w-36 rounded-lg border border-ink/15 bg-white px-2 text-xs dark:border-white/15 dark:bg-white/5"
+          />
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={async () => {
+              const parsed = parseStockInput(draft);
+              if (parsed === undefined) {
+                setInvalid(true);
+                return;
+              }
+              const ok = await onSave(parsed, note);
+              if (ok) setNote("");
+            }}
+            className="h-8 rounded-full bg-primary px-3 text-[11px] font-semibold text-white disabled:opacity-60"
+            data-testid={testId ? `${testId}-save` : undefined}
+          >
+            {saveLabel}
+          </button>
+        </>
+      )}
+      {invalid && <span className="w-full text-[11px] font-semibold text-red-600" role="alert">{invalidLabel}</span>}
+    </span>
   );
 }
 
@@ -129,6 +201,22 @@ export function BranchCatalogManager({
   }, [rows, query, filter]);
   const shown = filtered.slice(0, limit);
 
+  // Stock changes return a message KEY (EN/AR/SO); everything else keeps its existing text.
+  async function runStock(key: string, fn: () => Promise<StockActionResult>): Promise<boolean> {
+    setBusy(key);
+    setError(null);
+    const r = await fn();
+    setBusy(null);
+    if (!r.ok) {
+      setError(m(r.error));
+      return false;
+    }
+    startTransition(() => router.refresh());
+    return true;
+  }
+  const stockLabels = { label: m("stock"), noteLabel: m("stockNote"), saveLabel: m("stockSave"), invalidLabel: m("stockErrInvalid"), notTrackedLabel: m("stockNotTracked") };
+  const summary = useMemo(() => summarizeStock(rows.flatMap((r) => [r.stock, ...r.variants.map((v) => v.stock)])), [rows]);
+
   async function run(key: string, fn: () => Promise<{ ok: boolean; error?: string }>): Promise<boolean> {
     setBusy(key);
     setError(null);
@@ -145,6 +233,21 @@ export function BranchCatalogManager({
   return (
     <div>
       <p className="mb-3 text-sm text-ink/60 dark:text-sand/60">{m("inventoryHint")}</p>
+      <dl className="gh-console-stats mb-3 grid grid-cols-3 gap-2 sm:max-w-xl" data-testid="branch-stock-summary">
+        {(
+          [
+            ["stockTrackedItems", summary.tracked, ""],
+            ["stockLowItems", summary.low, "text-amber-700 dark:text-amber-300"],
+            ["stockOutItems", summary.out, "text-red-600 dark:text-red-400"],
+          ] as const
+        ).map(([k, n, tone]) => (
+          <div key={k} className="rounded-xl2 border border-ink/8 px-3 py-2 dark:border-white/10" data-stock-stat={k}>
+            <dt className="text-[11px] font-semibold text-ink/55 dark:text-sand/55">{m(k)}</dt>
+            <dd className={`text-lg font-bold tabular-nums ${tone}`}>{formatNumber(n, locale)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mb-3 text-xs text-ink/50 dark:text-sand/50">{m("stockTrackingHint")}</p>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
           type="search"
@@ -216,10 +319,11 @@ export function BranchCatalogManager({
                 />
                 <StockField
                   key={`${r.id}:stock:${r.stock}`}
-                  label={m("stock")}
+                  {...stockLabels}
                   value={r.stock}
                   disabled={!editable || busy === r.id}
-                  onSave={(v) => void run(r.id, () => setBranchProductAvailability(branchId, r.id, { stockQuantity: v }, [revalidate]))}
+                  testId="branch-stock-input"
+                  onSave={(v, note) => runStock(r.id, () => adjustBranchStock(branchId, { productId: r.id }, v, note, [revalidate]))}
                 />
                 {busy === r.id && <Loader2 size={14} className="animate-spin text-primary" />}
                 {r.variants.length > 0 && (
@@ -259,10 +363,10 @@ export function BranchCatalogManager({
                     />
                     <StockField
                       key={`${v.id}:stock:${v.stock}`}
-                      label={m("stock")}
+                      {...stockLabels}
                       value={v.stock}
                       disabled={!editable || busy === v.id}
-                      onSave={(s) => void run(v.id, () => setBranchVariantAvailability(branchId, v.id, { stockQuantity: s }, [revalidate]))}
+                      onSave={(s, note) => runStock(v.id, () => adjustBranchStock(branchId, { productId: r.id, variantId: v.id }, s, note, [revalidate]))}
                     />
                   </div>
                 ))}

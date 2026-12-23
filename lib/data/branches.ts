@@ -121,6 +121,22 @@ export async function getCartBranchesForListing(
   }
 
   const supabase = await createClient();
+  // Per-branch stock (20261224000001): states only — 'available' / 'low' (fewer than 5) / 'out'. The real
+  // quantity never leaves the database. Where that migration is not applied yet the function does not
+  // exist (PGRST202 / 42883) and the previous availability read below is used unchanged.
+  const states = await supabase.rpc("get_branch_stock_states" as never, { p_listing_type: listingType, p_listing_id: listingId } as never);
+  if (!states.error && Array.isArray(states.data)) {
+    const rows = states.data as unknown as { branch_id: string; product_id: string; variant_id: string | null; state: "available" | "low" | "out" }[];
+    return branches.map((b) => {
+      if (b.status !== "active") return partnerBranchToCartBranch(b);
+      const mine = rows.filter((r) => r.branch_id === b.id);
+      const pick = (state: "low" | "out") => ({
+        productIds: mine.filter((r) => r.state === state && !r.variant_id).map((r) => r.product_id),
+        variantIds: mine.filter((r) => r.state === state && r.variant_id).map((r) => r.variant_id as string),
+      });
+      return partnerBranchToCartBranch(b, pick("out"), pick("low"));
+    });
+  }
   const { data } = await supabase.rpc("get_branch_catalog_availability" as never, { p_listing_type: listingType, p_listing_id: listingId } as never);
   const rows = (data ?? []) as unknown as { branch_id: string; product_id: string; variant_id: string | null; available: boolean }[];
   return branches.map((b) => {

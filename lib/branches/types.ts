@@ -54,6 +54,11 @@ export interface CartBranch {
   /** Products / shades NOT orderable at this branch (only for active branches). */
   unavailableProductIds?: string[];
   unavailableVariantIds?: string[];
+  /** Products / shades with fewer than 5 left at this branch (tracked stock). Never a number. */
+  lowProductIds?: string[];
+  lowVariantIds?: string[];
+  /** true = the lists above come from per-branch stock (get_branch_stock_states): "unavailable" then means sold out or switched off. */
+  stockStates?: boolean;
 }
 
 export function branchName(b: Pick<CartBranch, "name" | "nameAr" | "nameSo" | "label">, locale: string): string {
@@ -80,9 +85,20 @@ export function unavailableCartItemKeys(
   return items.filter((i) => p.has(i.productId) || (i.variantId ? v.has(i.variantId) || v.has("*") : false)).map((i) => i.key);
 }
 
+/** Items of a cart that have fewer than 5 left at the given branch (shown as a hint, never a number). */
+export function lowStockCartItemKeys(
+  b: CartBranch,
+  items: { key: string; productId: string; variantId?: string }[]
+): string[] {
+  const p = new Set(b.lowProductIds ?? []);
+  const v = new Set(b.lowVariantIds ?? []);
+  return items.filter((i) => (i.variantId ? v.has(i.variantId) : p.has(i.productId))).map((i) => i.key);
+}
+
 export function partnerBranchToCartBranch(
   b: PartnerBranch,
-  unavailable?: { productIds: string[]; variantIds: string[] }
+  unavailable?: { productIds: string[]; variantIds: string[] },
+  low?: { productIds: string[]; variantIds: string[] }
 ): CartBranch {
   return {
     value: b.fulfillmentCityKey,
@@ -97,5 +113,6 @@ export function partnerBranchToCartBranch(
     deliveryEnabled: b.deliveryEnabled,
     unavailableProductIds: unavailable?.productIds,
     unavailableVariantIds: unavailable?.variantIds,
+    ...(low ? { lowProductIds: low.productIds, lowVariantIds: low.variantIds, stockStates: true } : {}),
   };
 }

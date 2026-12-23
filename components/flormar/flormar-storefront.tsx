@@ -3,12 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { MapPin, Search, ShoppingBag, Heart, User, Menu, ImageOff } from "lucide-react";
+import { Search, ShoppingBag, Heart, User, Menu, ImageOff } from "lucide-react";
 import { ProductCard } from "@/components/shared/product-card";
 import { ProductDetailModal } from "@/components/shared/product-detail-modal";
 import { PartnerProductPlaceholder } from "@/components/shared/partner/partner-product-placeholder";
 import { EmptyState } from "@/components/shared/empty-state";
-import { SocialLinks } from "@/components/shared/social-links";
 import { FlormarCampaignHero } from "@/components/flormar/flormar-campaign-hero";
 import { BottomSheet } from "@/components/shared/bottom-sheet";
 import { Reveal } from "@/components/home/reveal";
@@ -20,7 +19,6 @@ import type { CartBranch } from "@/lib/branches/types";
 import { productCategoryLabel, productGenderLabel } from "@/lib/config/product-categories";
 import { useCart } from "@/lib/cart/cart-context";
 import { usePaginatedProducts } from "@/lib/hooks/use-paginated-products";
-import { toWhatsAppHref } from "@/lib/utils/whatsapp";
 import { FLORMAR_PRIMARY_CATEGORY_GROUPS } from "@/lib/config/flormar-categories";
 import { getActiveFlormarCampaigns, type FlormarCampaign } from "@/lib/config/flormar-campaigns";
 import type { PartnerTheme } from "@/lib/config/partner-themes";
@@ -182,8 +180,6 @@ export function FlormarStorefront({
   const tp = useTranslations("products");
   const tc = useTranslations("cart");
   const tn = useTranslations("nav");
-  const td = useTranslations("detail");
-  const th = useTranslations("hotelDetail");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const cart = useCart();
@@ -848,75 +844,9 @@ export function FlormarStorefront({
         </div>
       </section>
 
-      {/* 11 — Store information + Contact/Follow. Physical location is
-          still genuinely unconfirmed (storeInfoLocation stays as-is).
-          Phone/WhatsApp/Instagram/Facebook/TikTok read straight off this
-          listing's own `city_services` row (service.phone/.whatsapp/
-          .socialInstagram/.socialFacebook/.socialTiktok) via the exact same
-          SocialLinks component every hotel/restaurant/cafe/city_service
-          detail page already uses — no new/duplicate contact system, and no
-          hardcoded per-partner config to drift out of sync. None of those
-          fields are filled in on the row yet, so every button below simply
-          doesn't render — storeInfoPending stays visible as an honest label
-          for that, not deleted just because the buttons could work. */}
-      <section id="hargeisa-store" className="bg-white py-16 dark:bg-white/[0.03] sm:py-24">
-        <div className="container-px mx-auto max-w-xl text-center">
-          <Reveal>
-            <h2 className="font-display text-2xl font-bold">{t("storeInfoTitle")}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-ink/70 dark:text-sand/70">{t("storeInfoTagline")}</p>
-            <p className="mt-3 flex items-center justify-center gap-1.5 text-sm text-ink/60 dark:text-sand/60">
-              <MapPin size={14} aria-hidden="true" /> {t("storeInfoLocation")}
-            </p>
-
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              {service.phone && (
-                <a
-                  href={`tel:${service.phone}`}
-                  className="rounded-full px-6 py-3 text-sm font-bold text-white shadow-lg transition-all duration-300 hover:-translate-y-0.5"
-                  style={{ backgroundColor: theme.accentStrong }}
-                >
-                  {th("call")}
-                </a>
-              )}
-              {service.whatsapp && (
-                <a
-                  href={toWhatsAppHref(service.whatsapp)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full border px-6 py-3 text-sm font-bold transition-all duration-300 hover:-translate-y-0.5"
-                  style={{ borderColor: `rgba(${theme.primaryRgb}, 0.3)`, color: theme.primaryStrong }}
-                >
-                  {th("whatsapp")}
-                </a>
-              )}
-            </div>
-
-            <SocialLinks
-              instagram={service.socialInstagram}
-              facebook={service.socialFacebook}
-              tiktok={service.socialTiktok}
-              labels={{
-                instagram: td("followInstagram"),
-                facebook: td("followFacebook"),
-                tiktok: td("followTiktok"),
-              }}
-              className="mt-5 justify-center"
-            />
-
-            {/* "Confirmed details coming soon" only when EVERY contact
-             * channel is still genuinely empty — the row now has a real
-             * phone/WhatsApp/Instagram/TikTok, so showing this
-             * unconditionally (the previous behavior) told visitors real,
-             * working contact buttons above were still placeholders. Each
-             * individual button already hides itself when its own field is
-             * empty (unchanged); this line only covers the case where none
-             * of them do. */}
-            {!service.phone && !service.whatsapp && !service.socialInstagram && !service.socialFacebook && !service.socialTiktok && (
-              <p className="mx-auto mt-6 max-w-sm text-sm leading-relaxed text-ink/50 dark:text-sand/50">{t("storeInfoPending")}</p>
-            )}
-          </Reveal>
-        </div>
-      </section>
+      {/* 11 — (removed 2026-12-23, owner decision) The separate "Flormar Hargeisa" store-info block
+          duplicated the contact details. Phone numbers and social accounts are shown ONLY in the
+          "Contact Us" dialog (PartnerContactDialog, opened from the store header). */}
 
       {selectedProduct && (
         <ProductDetailModal

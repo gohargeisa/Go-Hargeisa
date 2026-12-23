@@ -6,6 +6,7 @@ import { getPreviewFlormarManagerProducts } from "@/lib/data/flormar-local-previ
 import type { Locale } from "@/lib/i18n/config";
 import type { PartnerBranch } from "@/lib/branches/types";
 import type { BranchReturnSummary } from "@/lib/branches/report";
+import { summarizeStock, type BranchStockSummary } from "@/lib/branches/stock";
 import type { ProductOrder } from "@/types";
 
 /** One catalogue line as a branch sees it: the SHARED price + this branch's availability/stock. */
@@ -273,4 +274,72 @@ export async function countUnassignedOrders(central: PartnerBranch[]): Promise<n
     .in("listing_type", types)
     .in("listing_id", ids);
   return error ? null : count ?? 0;
+}
+
+// ---- per-branch stock (20261224000001) ----
+
+export interface BranchStockMovementRow {
+  id: string;
+  createdAt: string;
+  reason: "order" | "order_cancelled" | "order_reinstated" | "manual_adjustment" | "return_restocked" | "return_not_restocked";
+  delta: number;
+  before: number | null;
+  after: number | null;
+  productName: string | null;
+  variantName: string | null;
+  orderReference: string | null;
+  note: string | null;
+  /** Resolved name, "" when the change was made by the system / a customer order. */
+  actorName: string;
+  hasActor: boolean;
+}
+
+/**
+ * This branch's stock history (newest first). RLS limits it to the platform owner, the brand's
+ * central supervisor and this branch's own team (staff read-only). "unavailable" = the stock
+ * migration is not applied here; "failed" = it could not be read (say so, never "no history").
+ */
+export async function getBranchStockMovements(branch: PartnerBranch, limit = 60): Promise<BranchStockMovementRow[] | "unavailable" | "failed"> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("branch_stock_movements" as never)
+    .select("id, created_at, reason, delta, quantity_before, quantity_after, note, actor, products(name), product_variants(name), product_orders(order_reference)")
+    .eq("branch_id", branch.id)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return error.code === "42P01" || error.code === "PGRST205" ? "unavailable" : "failed";
+  type Row = {
+    id: string; created_at: string; reason: BranchStockMovementRow["reason"]; delta: number; quantity_before: number | null; quantity_after: number | null;
+    note: string | null; actor: string | null; products: { name: string } | null; product_variants: { name: string } | null; product_orders: { order_reference: string } | null;
+  };
+  const rows = (data ?? []) as unknown as Row[];
+  const names = rows.some((r) => r.actor)
+    ? await getBranchPeopleNames(supabase, { listingType: branch.listingType, listingId: branch.listingId, branchId: branch.id }, rows.map((r) => r.actor))
+    : new Map<string, string>();
+  return rows.map((r) => ({
+    id: r.id,
+    createdAt: r.created_at,
+    reason: r.reason,
+    delta: r.delta,
+    before: r.quantity_before,
+    after: r.quantity_after,
+    productName: r.products?.name ?? null,
+    variantName: r.product_variants?.name ?? null,
+    orderReference: r.product_orders?.order_reference ?? null,
+    note: r.note,
+    actorName: r.actor ? names.get(r.actor) ?? "—" : "",
+    hasActor: !!r.actor,
+  }));
+}
+
+/** Counted stock of ONE branch (RLS: platform owner, the brand's supervisor, this branch's team). null = could not be read. */
+export async function getBranchStockSummary(branchId: string): Promise<BranchStockSummary | null> {
+  const supabase = await createClient();
+  const [p, v] = await Promise.all([
+    supabase.from("branch_product_availability" as never).select("stock_quantity").eq("branch_id", branchId).not("stock_quantity", "is", null),
+    supabase.from("branch_variant_availability" as never).select("stock_quantity").eq("branch_id", branchId).not("stock_quantity", "is", null),
+  ]);
+  if (p.error || v.error) return null;
+  const all = [...((p.data ?? []) as unknown as { stock_quantity: number }[]), ...((v.data ?? []) as unknown as { stock_quantity: number }[])].map((r) => r.stock_quantity);
+  return summarizeStock(all);
 }

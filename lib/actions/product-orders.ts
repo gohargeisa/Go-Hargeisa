@@ -37,6 +37,8 @@ const BRANCH_ORDER_ERRORS: [RegExp, string][] = [
   [/store is not accepting orders/i, "errorStoreNotOrderable"],
   [/(product|shade) in your cart is not available at this store/i, "errorStoreItemsUnavailable"],
   [/(delivery|pickup) is not available from this store/i, "errorStoreFulfillment"],
+  // Per-branch stock (20261224000001): not enough at the chosen store. The message never states a number.
+  [/STOCK:insufficient/, "errorStockInsufficient"],
 ];
 
 export interface CartOrderOptionInput {

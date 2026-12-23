@@ -4,7 +4,8 @@ import { Building2 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { requireUser } from "@/lib/supabase/guards";
 import { getMyAccessibleBranches, roleAtLeast } from "@/lib/auth/branch-access";
-import { getBranchOrders, getReturnsForBranches } from "@/lib/data/branch-console";
+import { getBranchOrders, getBranchStockSummary, getReturnsForBranches } from "@/lib/data/branch-console";
+import type { BranchStockSummary } from "@/lib/branches/stock";
 import { buildBranchReport, parseReportRange, type BranchReport, type ReportRange } from "@/lib/branches/report";
 import { CentralNav } from "@/components/branches/central-nav";
 import { previewConsole, previewRole } from "@/lib/branches/console-context";
@@ -30,7 +31,7 @@ export default async function BranchesPage({ params: { locale }, searchParams }:
   const m = (k: Parameters<typeof branchConsoleText>[0], v?: Record<string, string | number>) => branchConsoleText(k, locale, v);
   const path = `/${locale}/branches`;
 
-  let items: { branch: PartnerBranch; role: BranchRole; report: BranchReport }[] = [];
+  let items: { branch: PartnerBranch; role: BranchRole; report: BranchReport; stock?: BranchStockSummary | null }[] = [];
   let previewAs: string | null = null;
   const range: ReportRange = parseReportRange(searchParams.range);
   const preview = previewConsole(searchParams.as);
@@ -54,11 +55,13 @@ export default async function BranchesPage({ params: { locale }, searchParams }:
     }
     // Returns and the per-branch orders are independent reads — fetched together
     // (returns used to wait for its own round trip first). Same queries, same RLS.
-    const [returns, ordersByBranch] = await Promise.all([
+    const [returns, ordersByBranch, stockByBranch] = await Promise.all([
       getReturnsForBranches(access.map((a) => a.branch.id)),
       Promise.all(access.map((a) => getBranchOrders(a.branch.id))),
+      // Counted stock per branch (20261224000001 columns already exist): null = could not be read.
+      Promise.all(access.map((a) => getBranchStockSummary(a.branch.id))),
     ]);
-    items = access.map((a, i) => ({ branch: a.branch, role: a.role, report: buildBranchReport(a.branch.id, ordersByBranch[i], Date.now(), returns, range) }));
+    items = access.map((a, i) => ({ branch: a.branch, role: a.role, report: buildBranchReport(a.branch.id, ordersByBranch[i], Date.now(), returns, range), stock: stockByBranch[i] }));
   }
   if (items.length === 0) return <InlineNotFound locale={locale} />;
   const q = previewAs ? `?as=${previewAs}` : "";
@@ -119,6 +122,22 @@ export default async function BranchesPage({ params: { locale }, searchParams }:
                     <th scope="row" className={`px-4 py-2 text-start font-medium ${k === "netSales" ? "text-ink dark:text-sand" : "text-ink/70 dark:text-sand/70"}`}>{m(k)}</th>
                     {items.map(({ branch, report }) => (
                       <td key={branch.id} className={`px-4 py-2 text-end tabular-nums ${k === "netSales" ? "font-bold" : ""}`}>{fmt(report)}</td>
+                    ))}
+                  </tr>
+                ))}
+                {(
+                  [
+                    ["stockTrackedItems", (x: BranchStockSummary) => x.tracked],
+                    ["stockLowItems", (x: BranchStockSummary) => x.low],
+                    ["stockOutItems", (x: BranchStockSummary) => x.out],
+                  ] as const
+                ).map(([k, pick]) => (
+                  <tr key={k} className="border-t border-ink/6 dark:border-white/8" data-metric={k}>
+                    <th scope="row" className="px-4 py-2 text-start font-medium text-ink/70 dark:text-sand/70">
+                      {m("stockSummaryTitle")} · {m(k)}
+                    </th>
+                    {items.map(({ branch, stock }) => (
+                      <td key={branch.id} className="px-4 py-2 text-end tabular-nums">{stock ? formatNumber(pick(stock), locale) : "—"}</td>
                     ))}
                   </tr>
                 ))}

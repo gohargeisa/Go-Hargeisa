@@ -23,6 +23,7 @@ import { branchName, type BranchRole, type PartnerBranch } from "@/lib/branches/
 import { CentralNav } from "@/components/branches/central-nav";
 import { ReturnForm } from "@/components/branches/return-form";
 import { StatusCorrection } from "@/components/branches/status-correction";
+import { ReturnRestockDecision } from "@/components/branches/return-restock-decision";
 import { InlineNotFound } from "@/components/shared/inline-not-found";
 import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 import { AUTH_UNAVAILABLE, unlessUnavailable } from "@/lib/auth/unavailable-error";
@@ -120,6 +121,9 @@ export default async function ReturnsPage({
   const isCompleted = detail?.status === "completed";
   const mayRecord = !!detail && isCompleted && canRecordReturn(role);
   const mayCorrect = !!detail && isCompleted && canCorrectCompleted(role, detail.returns.length > 0);
+  // Back-to-stock decisions: this branch's manager, the brand's central supervisor, the platform owner
+  // (never branch staff). The database (decide_return_restock) is the final barrier.
+  const mayDecideStock = !!detail && !preview && detail.stockDecisions === "supported" && (role === "branch_manager" || role === "supervisor" || role === "platform_owner");
 
   return (
     <div className="container-px mx-auto max-w-6xl pb-12 pt-[calc(env(safe-area-inset-top)+5.5rem)]" data-testid="returns-page" data-role-set={[...new Set(allowed.map((a) => a.role))].join(",")}>
@@ -265,9 +269,22 @@ export default async function ReturnsPage({
                       <span className="font-bold tabular-nums">{money(r.amount)}</span>
                     </div>
                     <p className="mt-1 text-ink/70 dark:text-sand/70">{r.reason}</p>
-                    <ul className="mt-2 space-y-0.5 text-xs text-ink/60 dark:text-sand/60">
+                    <ul className="mt-2 space-y-2 text-xs text-ink/60 dark:text-sand/60">
                       {r.items.map((it, i) => (
-                        <li key={i}>{it.productName}{it.variantName ? ` · ${it.variantName}` : ""} × {formatNumber(it.quantity, locale)} ({money(it.unitValue)})</li>
+                        <li key={it.returnItemId ?? i}>
+                          {it.productName}{it.variantName ? ` · ${it.variantName}` : ""} × {formatNumber(it.quantity, locale)} ({money(it.unitValue)})
+                          {it.decision ? (
+                            <p className="mt-1 font-semibold text-ink/75 dark:text-sand/75" data-testid="restock-decided" data-restocked={it.decision.restocked ? "yes" : "no"}>
+                              {it.decision.restocked ? m("restockDoneYes", { count: formatNumber(it.decision.quantity, locale) }) : m("restockDoneNo")}
+                              <span className="font-normal text-ink/55 dark:text-sand/55"> · {m("stockBy")}: {it.decision.byName} · {when(it.decision.at)}</span>
+                              {it.decision.note && <span className="block font-normal italic text-ink/55 dark:text-sand/55">“{it.decision.note}”</span>}
+                            </p>
+                          ) : it.returnItemId && mayDecideStock ? (
+                            <ReturnRestockDecision branchId={detail.branchId} returnItemId={it.returnItemId} returnedQuantity={it.quantity} locale={locale} revalidate={path} />
+                          ) : detail.stockDecisions === "supported" && it.returnItemId ? (
+                            <p className="mt-1 text-amber-700 dark:text-amber-300" data-testid="restock-pending">{m("restockPending")}</p>
+                          ) : null}
+                        </li>
                       ))}
                     </ul>
                   </li>

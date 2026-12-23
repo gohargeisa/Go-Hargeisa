@@ -155,6 +155,98 @@ export async function setBranchVariantAvailability(
   }
 }
 
+/** requireBranchAccess refused because the caller has no (sufficient) role in this branch. */
+function isNoBranchAccess(e: unknown): boolean {
+  return e instanceof Error && /do not have access to this branch|Branch not found/.test(e.message);
+}
+
+/** PostgREST / Postgres "this function does not exist" — the stock migration (20261224000001) is not applied here. */
+function isMissingFunction(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "PGRST202" || error?.code === "42883";
+}
+
+/** Outcome of a stock action: `error` is a branch-console message KEY (translated on screen in EN/AR/SO). */
+export type StockActionResult =
+  | { ok: true }
+  | { ok: false; error: "stockErrInvalid" | "stockErrForbidden" | "stockErrGeneric" | "restockErrForbidden" | "restockErrAlready" | "restockErrQuantity" | "restockErrGeneric" | "restockUnavailable" };
+
+/**
+ * Set this branch's stock for one product or one shade, with an optional reason. NULL = not tracked
+ * (availability only). Goes through adjust_branch_stock() so the change is logged with the person and
+ * the reason; the database decides who may (platform owner, the brand's central supervisor, this
+ * branch's manager — never branch staff). Where the stock migration is not applied yet, the previous
+ * direct write is used unchanged.
+ */
+export async function adjustBranchStock(
+  branchId: string,
+  target: { productId: string; variantId?: string },
+  quantity: number | null,
+  note: string,
+  paths: string[] = []
+): Promise<StockActionResult> {
+  if (!UUID.test(branchId) || !UUID.test(target.productId) || (target.variantId !== undefined && !UUID.test(target.variantId))) return { ok: false, error: "stockErrInvalid" };
+  if (quantity !== null && (!Number.isInteger(quantity) || quantity < 0)) return { ok: false, error: "stockErrInvalid" };
+  try {
+    const { supabase } = await requireBranchAccess(branchId, "branch_manager");
+    const { error } = await supabase.rpc("adjust_branch_stock" as never, {
+      p_branch_id: branchId,
+      p_product_id: target.productId,
+      p_variant_id: target.variantId ?? null,
+      p_quantity: quantity,
+      p_note: note.trim().slice(0, 500) || null,
+    } as never);
+    if (isMissingFunction(error)) {
+      const r = target.variantId
+        ? await setBranchVariantAvailability(branchId, target.variantId, { stockQuantity: quantity }, paths)
+        : await setBranchProductAvailability(branchId, target.productId, { stockQuantity: quantity }, paths);
+      return r.ok ? { ok: true } : { ok: false, error: "stockErrGeneric" };
+    }
+    if (error) return { ok: false, error: error.code === "42501" ? "stockErrForbidden" : error.code === "23514" ? "stockErrInvalid" : "stockErrGeneric" };
+    for (const p of paths) revalidatePath(p);
+    return { ok: true };
+  } catch (e) {
+    // A real "no role here" is a refusal; anything else (could not verify, network) is a retryable failure.
+    return { ok: false, error: isNoBranchAccess(e) ? "stockErrForbidden" : "stockErrGeneric" };
+  }
+}
+
+/**
+ * Decision on ONE returned item: back to stock (quantity, default the whole returned quantity) or not.
+ * Never automatic; one decision per returned item, recorded with the person and the note. The database
+ * decides who may (platform owner, the brand's central supervisor, this branch's manager — never staff).
+ */
+export async function decideReturnRestock(
+  branchId: string,
+  returnItemId: string,
+  restock: boolean,
+  quantity: number | null,
+  note: string,
+  paths: string[] = []
+): Promise<StockActionResult> {
+  if (!UUID.test(branchId) || !UUID.test(returnItemId)) return { ok: false, error: "restockErrGeneric" };
+  if (quantity !== null && (!Number.isInteger(quantity) || quantity < 1)) return { ok: false, error: "restockErrQuantity" };
+  try {
+    const { supabase } = await requireBranchAccess(branchId, "branch_manager");
+    const { error } = await supabase.rpc("decide_return_restock" as never, {
+      p_return_item_id: returnItemId,
+      p_restock: restock,
+      p_quantity: restock ? quantity : null,
+      p_note: note.trim().slice(0, 500) || null,
+    } as never);
+    if (isMissingFunction(error)) return { ok: false, error: "restockUnavailable" };
+    if (error) {
+      if (error.code === "42501") return { ok: false, error: "restockErrForbidden" };
+      if (/already recorded/i.test(error.message)) return { ok: false, error: "restockErrAlready" };
+      if (/quantity must be/i.test(error.message)) return { ok: false, error: "restockErrQuantity" };
+      return { ok: false, error: "restockErrGeneric" };
+    }
+    for (const p of paths) revalidatePath(p);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: isNoBranchAccess(e) ? "restockErrForbidden" : "restockErrGeneric" };
+  }
+}
+
 /** Shared (all-branch) price — central supervisor / platform owner only (database-enforced). */
 export async function updateSharedPrice(
   branchId: string,
