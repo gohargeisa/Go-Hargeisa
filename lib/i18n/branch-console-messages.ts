@@ -29,6 +29,62 @@ const MESSAGES = {
   reason: { en: "Reason (required)", ar: "السبب (مطلوب)", so: "Sababta (waa qasab)" },
   assign: { en: "Assign", ar: "إسناد", so: "Qoondee" },
   noUnassigned: { en: "No unassigned orders.", ar: "لا توجد طلبات غير مُسندة.", so: "Ma jiraan dalabaad aan la qoondayn." },
+  // Unassigned orders: load failure, counts, assignment results (2026-12-21)
+  unassignedLoadFailed: {
+    en: "The unassigned orders could not be loaded right now. Refresh the page to try again.",
+    ar: "تعذّر تحميل الطلبات غير المُسندة الآن. حدّث الصفحة للمحاولة مرة أخرى.",
+    so: "Dalabaadka aan la qoondayn hadda lama soo rari karin. Dib u cusbooneysii bogga si aad mar kale isugu daydo.",
+  },
+  unassignedCount: { en: "Waiting for a branch: {count}", ar: "بانتظار الإسناد إلى فرع: {count}", so: "Sugaya in laan loo qoondeeyo: {count}" },
+  assignSaved: { en: "Order assigned to the branch.", ar: "تم إسناد الطلب إلى الفرع.", so: "Dalabka waa loo qoondeeyay laanta." },
+  assignErrNotFound: {
+    en: "This order is no longer available to you. Refresh the page.",
+    ar: "لم يعد هذا الطلب متاحًا لك. حدّث الصفحة.",
+    so: "Dalabkan hadda kuuma diyaarsana. Dib u cusbooneysii bogga.",
+  },
+  assignErrNotAuthorized: {
+    en: "Only the platform owner or this business's central supervisor can assign orders.",
+    ar: "لا يمكن إسناد الطلبات إلا لمالك المنصة أو المشرف المركزي لهذا النشاط.",
+    so: "Kaliya milkiilaha madasha ama kormeeraha guud ee ganacsigan ayaa qoondeyn kara dalabaadka.",
+  },
+  assignErrAlreadyAssigned: {
+    en: "This order already belongs to a branch. Refresh the page.",
+    ar: "هذا الطلب مُسند إلى فرع بالفعل. حدّث الصفحة.",
+    so: "Dalabkan horey ayaa loo qoondeeyay laan. Dib u cusbooneysii bogga.",
+  },
+  assignErrWrongBranch: {
+    en: "That branch belongs to another business. Choose one of this business's branches.",
+    ar: "هذا الفرع يتبع نشاطًا آخر. اختر أحد فروع هذا النشاط.",
+    so: "Laantaasi waxay ka tirsan tahay ganacsi kale. Dooro mid ka mid ah laamaha ganacsigan.",
+  },
+  assignErrReasonRequired: { en: "Enter the reason for this assignment.", ar: "أدخل سبب هذا الإسناد.", so: "Qor sababta qoondeyntan." },
+  assignErrUnavailable: {
+    en: "The order was not assigned because the server could not be reached. You can try again.",
+    ar: "لم يُسنَد الطلب لأنه تعذّر الوصول إلى الخادم. يمكنك المحاولة مرة أخرى.",
+    so: "Dalabka looma qoondeyn sababtoo ah server-ka lama gaari karin. Mar kale ayaad isku dayi kartaa.",
+  },
+  assignChecking: {
+    en: "We couldn't confirm the assignment yet — checking the order's current state…",
+    ar: "لم نتمكن من تأكيد الإسناد بعد — جارٍ التحقق من حالة الطلب الحالية…",
+    so: "Weli lama xaqiijin qoondeynta — waxaa la hubinayaa xaaladda dalabka hadda…",
+  },
+  assignBlocked: {
+    en: "We still can't confirm whether this order was assigned. Use “Check again” before trying another assignment.",
+    ar: "ما زال تعذّر تأكيد ما إذا كان هذا الطلب قد أُسند. استخدم «تحقّق مجددًا» قبل أي محاولة إسناد أخرى.",
+    so: "Weli lama xaqiijin karo in dalabkan la qoondeeyay. Isticmaal “Hubi mar kale” ka hor intaadan isku dayin qoondeyn kale.",
+  },
+  checkAgain: { en: "Check again", ar: "تحقّق مجددًا", so: "Hubi mar kale" },
+  assignSavedDetail: {
+    en: "Order {reference} was assigned to {branch}.",
+    ar: "تم إسناد الطلب {reference} إلى فرع {branch}.",
+    so: "Dalabka {reference} waxaa loo qoondeeyay laanta {branch}.",
+  },
+  unassignedShowingNewest: {
+    en: "Showing the newest {shown} of {total}.",
+    ar: "يُعرض أحدث {shown} من أصل {total}.",
+    so: "Waxaa la muujinayaa {shown} kii ugu dambeeyay ee {total}.",
+  },
+  assignErrFailed: { en: "The order could not be assigned. Please try again.", ar: "تعذّر إسناد الطلب. حاول مرة أخرى.", so: "Dalabka lama qoondeyn karin. Fadlan mar kale isku day." },
   allBranches: { en: "All branches", ar: "جميع الفروع", so: "Dhammaan laamaha" },
   openBranch: { en: "Open dashboard", ar: "فتح لوحة الفرع", so: "Fur dashboard-ka" },
   tabOrders: { en: "Orders", ar: "الطلبات", so: "Dalabaadka" },
@@ -112,6 +168,9 @@ const MESSAGES = {
   navOrders: { en: "All orders", ar: "جميع الطلبات", so: "Dalabaadka oo dhan" },
   navLoyalty: { en: "Loyalty", ar: "برنامج الولاء", so: "Abaalmarinta" },
   navStaff: { en: "All staff", ar: "جميع الموظفين", so: "Shaqaalaha oo dhan" },
+  // Tab label only (the page heading keeps the full unassignedTitle): the full Somali title made the
+  // tab bar wider than its container, which clipped the count badge at the end of this tab.
+  navUnassigned: { en: "Unassigned earlier orders", ar: "طلبات سابقة غير مُسندة", so: "Aan la qoondayn" },
   period: { en: "Period", ar: "الفترة", so: "Muddada" },
   range7: { en: "7 days", ar: "7 أيام", so: "7 maalmood" },
   range30: { en: "30 days", ar: "30 يوماً", so: "30 maalmood" },
@@ -134,7 +193,6 @@ const MESSAGES = {
   apply: { en: "Apply", ar: "تطبيق", so: "Codso" },
   reset: { en: "Reset", ar: "إعادة ضبط", so: "Dib u celi" },
   allStatuses: { en: "All statuses", ar: "جميع الحالات", so: "Xaaladaha oo dhan" },
-  ordersShown: { en: "{count} orders", ar: "{count} طلبات", so: "{count} dalab" },
   noOrdersFilter: { en: "No orders match these filters.", ar: "لا توجد طلبات مطابقة لهذه المرشحات.", so: "Ma jiraan dalabaad ku habboon shaandhooyinkan." },
   ordersRulesNote: {
     en: "Completed orders stay completed. Goods brought back later are recorded as returns, not cancellations.",
@@ -259,6 +317,8 @@ const MESSAGES = {
   previewNoSave: { en: "Local preview — confirming is disabled.", ar: "معاينة محلية — التأكيد معطّل.", so: "Muuqaal maxalli ah — xaqiijintu waa xidhan tahay." },
   netSalesAllTime: { en: "Net sales after returns (all time)", ar: "صافي المبيعات بعد المرتجعات (كل الفترات)", so: "Iibka saafiga ah kadib celinta (waqtiga oo dhan)" },
   ownBranchOnly: { en: "You can record returns for your branch only.", ar: "يمكنك تسجيل المرتجعات لفرعك فقط.", so: "Waxaad celin u diiwaangelin kartaa laantaada oo keliya." },
+  openingBranch: { en: "Opening your branch…", ar: "جارٍ فتح فرعك…", so: "Laantaada ayaa la furayaa…" },
+  openBranchLink: { en: "Open your branch", ar: "افتح فرعك", so: "Fur laantaada" },
   st_pending: { en: "Pending", ar: "قيد الانتظار", so: "Sugitaan" },
   st_confirmed: { en: "Confirmed", ar: "مؤكد", so: "La xaqiijiyay" },
   st_preparing: { en: "Preparing", ar: "قيد التحضير", so: "Waa la diyaarinayaa" },
@@ -275,4 +335,48 @@ export function branchConsoleText(key: BranchConsoleKey, locale: string, vars?: 
   let text: string = (entry as Record<string, string>)[locale] ?? entry.en;
   if (vars) for (const [k, v] of Object.entries(vars)) text = text.replaceAll(`{${k}}`, String(v));
   return text;
+}
+
+/**
+ * Messages whose wording depends on the NUMBER (EN: one/other; AR: one/two/few/many/other; SO:
+ * one/other), chosen with Intl.PluralRules on the numeric value. {count} is filled with the already
+ * formatted number. Missing categories fall back to "other".
+ */
+type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
+const PLURALS = {
+  /** Order counter above the central orders list. Somali keeps "dalab" for every number (a counted noun stays singular). */
+  ordersShown: {
+    en: { one: "1 order", other: "{count} orders" },
+    ar: { one: "طلب واحد", two: "طلبان", few: "{count} طلبات", many: "{count} طلباً", other: "{count} طلب" },
+    so: { one: "1 dalab", other: "{count} dalab" },
+  },
+  /** Link inside ordersUnassignedNote; the pronoun follows the number of orders. */
+  assignThem: {
+    en: { one: "Assign it", other: "Assign them" },
+    ar: { one: "إسناده", two: "إسنادهما", other: "إسنادها" },
+    so: { one: "Laan u qoondee", other: "Laan u qoondee" },
+  },
+  ordersUnassignedNote: {
+    en: { one: "1 earlier order has no branch yet, so it is not listed here.", other: "{count} earlier orders have no branch yet, so they are not listed here." },
+    ar: {
+      one: "طلب سابق واحد لم يُسنَد إلى فرع بعد، لذلك لا يظهر هنا.",
+      two: "طلبان سابقان لم يُسنَدا إلى فرع بعد، لذلك لا يظهران هنا.",
+      few: "{count} طلبات سابقة لم تُسنَد إلى فرع بعد، لذلك لا تظهر هنا.",
+      many: "{count} طلبًا سابقًا لم يُسنَد إلى فرع بعد، لذلك لا تظهر هنا.",
+      other: "{count} طلب سابق لم يُسنَد إلى فرع بعد، لذلك لا تظهر هنا.",
+    },
+    so: {
+      one: "1 dalab oo hore weli laan looma qoondayn, sidaas darteed halkan kuma jiro.",
+      other: "{count} dalab oo hore weli laan looma qoondayn, sidaas darteed halkan kuma jiraan.",
+    },
+  },
+} satisfies Record<string, Record<"en" | "ar" | "so", PluralForms>>;
+
+export type BranchConsolePluralKey = keyof typeof PLURALS;
+
+export function branchConsolePlural(key: BranchConsolePluralKey, locale: string, count: number, formattedCount: string = String(count)): string {
+  const forms = (PLURALS[key] as Record<string, PluralForms>)[locale] ?? PLURALS[key].en;
+  const category = new Intl.PluralRules(locale === "so" ? "so" : locale).select(count);
+  const text = forms[category] ?? forms.other;
+  return text.replaceAll("{count}", formattedCount);
 }

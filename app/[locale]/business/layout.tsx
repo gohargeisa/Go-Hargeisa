@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireBusinessAccess } from "@/lib/supabase/guards";
+import { isAuthUnavailable, isDataUnavailable } from "@/lib/auth/unavailable-error";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 import { getAccessibleListings, getMessagesForListing, getOwnerProfile, selectActiveListing } from "@/lib/data/business";
 import { BusinessSidebar } from "@/components/business/business-sidebar";
 import { BusinessHeader } from "@/components/business/business-header";
@@ -26,10 +28,24 @@ export default async function BusinessLayout({
   params: { locale: Locale };
 }) {
   const redirectTo = `/${locale}/business`;
-  const access = await requireBusinessAccess(locale, redirectTo);
+  // Could not verify access / could not read the account's businesses: RENDERED here, not thrown (thrown
+  // early, it crashed production builds — React #310). The pages reuse the same per-request answers.
+  let access: Awaited<ReturnType<typeof requireBusinessAccess>>;
+  let listings: Awaited<ReturnType<typeof getAccessibleListings>>;
+  try {
+    access = await requireBusinessAccess(locale, redirectTo);
+    listings = access ? await getAccessibleListings(access.userId) : [];
+  } catch (error) {
+    const kind = isAuthUnavailable(error) ? "auth" : isDataUnavailable(error) ? "data" : null;
+    if (!kind) throw error;
+    return (
+      <div className="pt-[calc(env(safe-area-inset-top)+5.5rem)]">
+        <InlineAuthUnavailable locale={locale} kind={kind} />
+      </div>
+    );
+  }
   const t = await getTranslations({ locale, namespace: "businessDashboard" });
 
-  const listings = access ? await getAccessibleListings(access.userId) : [];
   // A business_owner may own a mix of trial and official listings (e.g. a
   // second business just linked, pending activation) — the dashboard opens
   // on their first OFFICIAL one. If every listing they own is still trial,

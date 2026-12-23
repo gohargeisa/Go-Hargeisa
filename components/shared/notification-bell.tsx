@@ -5,16 +5,21 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslations, useFormatter } from "next-intl";
 import { AnimatePresence, m } from "framer-motion";
-import { Bell, BellRing, Check, CheckCheck, Sparkles, Trash2 } from "lucide-react";
+import { Bell, BellRing, Check, CheckCheck, Loader2, Sparkles, Trash2 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
-import { getUserNotifications, getUnreadNotificationCount } from "@/lib/actions/notifications";
-import { useLiveNotifications } from "@/lib/hooks/use-live-notifications";
+import { useLiveNotifications, useNotificationAlert } from "@/lib/hooks/use-live-notifications";
+import { claimNotificationAlert } from "@/lib/notifications/alert-claim";
 import { useBrowserNotificationPermission } from "@/lib/hooks/use-browser-notification-permission";
 import { playNotificationSound } from "@/lib/utils/notification-sound";
-import { getNotificationText } from "@/lib/utils/notification-text";
+import { getNotificationText, getNotificationTextDir } from "@/lib/utils/notification-text";
+import { formatRelativeTime } from "@/lib/i18n/format-relative-time";
 import { useScrollLock } from "@/lib/hooks/use-scroll-lock";
 import { useAndroidBackHandler } from "@/lib/hooks/use-android-back-handler";
+import { LoadFailed } from "@/components/shared/load-failed";
 import type { Notification } from "@/types";
+
+/** The dropdown shows the newest few; "View all" opens the full page. */
+const BELL_ITEMS = 10;
 
 /**
  * Global notification bell — mounted once in the site header for any
@@ -38,7 +43,6 @@ export function NotificationBell({
   const format = useFormatter();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [seed, setSeed] = useState<{ items: Notification[]; unread: number }>({ items: [], unread: 0 });
   useScrollLock(open);
   useAndroidBackHandler(open, () => setOpen(false));
 
@@ -51,37 +55,23 @@ export function NotificationBell({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  useEffect(() => {
-    let active = true;
-    // Both Server Actions reject outright when offline — caught so a
-    // signed-in visitor loading a page offline doesn't throw an unhandled
-    // rejection (this component is mounted twice per page, desktop + mobile).
-    Promise.all([getUserNotifications(10), getUnreadNotificationCount()])
-      .then(([items, unread]) => {
-        if (active) setSeed({ items, unread });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const { permission: browserPermission, request: requestBrowserPermission, notify: notifyBrowser } = useBrowserNotificationPermission();
 
-  const { items, unreadCount, markOneRead, markAllRead, deleteOne } = useLiveNotifications(
-    seed.items,
-    seed.unread,
-    20,
-    // Best-effort "you're not looking at this tab" alert for a genuinely
-    // new incoming request — a sound (if autoplay isn't blocked) plus a
-    // native browser notification (only if the owner already opted in via
-    // the bell's own toggle below; never auto-requested here).
-    (n) => {
-      playNotificationSound();
-      const { title, body } = getNotificationText(t, locale, n);
-      notifyBrowser(title, body ? { body } : undefined);
-    }
-  );
+  // Shared store (lib/hooks/use-live-notifications.ts): both header bells and the notification
+  // pages show the same list and count, loaded once per tab — no per-bell fetch any more.
+  const { items: allItems, unreadCount, ready, loadFailed, retry, markOneRead, markAllRead, deleteOne } = useLiveNotifications();
+  const items = allItems.slice(0, BELL_ITEMS);
+
+  // Best-effort alert for a genuinely new notification — a sound (if autoplay isn't blocked)
+  // plus a native notification (only if the user opted in via the bell's own toggle below;
+  // never auto-requested). The store calls ONE registered handler once per notification, and
+  // claimNotificationAlert keeps a second open tab from repeating it.
+  useNotificationAlert((n) => {
+    if (!claimNotificationAlert(n.id)) return;
+    playNotificationSound();
+    const { title, body } = getNotificationText(t, locale, n);
+    notifyBrowser(title, { ...(body ? { body } : {}), tag: `notification-${n.id}` });
+  });
 
   const homeHref = isOwner
     ? `/${locale}/admin/notifications`
@@ -153,7 +143,13 @@ export function NotificationBell({
               </div>
 
               <div className="max-h-96 overflow-y-auto">
-                {items.length === 0 ? (
+                {loadFailed ? (
+                  <LoadFailed what="notifications" compact onRetry={retry} />
+                ) : !ready ? (
+                  <div className="flex justify-center px-4 py-10">
+                    <Loader2 size={20} className="animate-spin text-ink/35 dark:text-sand/35" aria-hidden="true" />
+                  </div>
+                ) : items.length === 0 ? (
                   <div className="flex flex-col items-center px-4 py-10 text-center">
                     <Sparkles size={22} className="text-ink/25 dark:text-sand/25" aria-hidden="true" />
                     <p className="mt-3 text-sm font-semibold">{t("emptyTitle")}</p>
@@ -162,6 +158,7 @@ export function NotificationBell({
                 ) : (
                   items.map((n) => {
                     const { title, body, href } = getNotificationText(t, locale, n);
+                    const { titleDir, bodyDir } = getNotificationTextDir(n);
                     return (
                       <div
                         key={n.id}
@@ -179,10 +176,20 @@ export function NotificationBell({
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold">{title}</p>
-                          {body && <p className="mt-0.5 line-clamp-2 text-xs text-ink/55 dark:text-sand/55">{body}</p>}
+                          {/* dir="auto" only on user-written content (see getNotificationTextDir): it keeps
+                              its own reading direction and punctuation; text-left rtl:text-right keeps the
+                              alignment on the page's side so the dropdown column stays straight. */}
+                          <p dir={titleDir} className={`text-sm font-semibold${titleDir ? " text-left rtl:text-right" : ""}`}>{title}</p>
+                          {body && (
+                            <p
+                              dir={bodyDir}
+                              className={`mt-0.5 line-clamp-2 text-xs text-ink/55 dark:text-sand/55${bodyDir ? " text-left rtl:text-right" : ""}`}
+                            >
+                              {body}
+                            </p>
+                          )}
                           <p className="mt-1 text-[11px] text-ink/35 dark:text-sand/35">
-                            {format.relativeTime(new Date(n.createdAt))}
+                            {formatRelativeTime(format, locale, n.createdAt)}
                           </p>
                         </div>
                         <div className="mt-0.5 flex shrink-0 items-center gap-1">

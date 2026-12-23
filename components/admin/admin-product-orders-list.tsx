@@ -1,13 +1,20 @@
 "use client";
 import { formatTime } from "@/lib/i18n/format-date";
 
-import { Fragment, useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { ChevronDown, Download, Loader2, Search, Trash2 } from "lucide-react";
 import { OrderItemThumb } from "@/components/shared/order-item-thumb";
-import { updateProductOrderStatus, deleteProductOrder } from "@/lib/actions/product-orders";
+import { ToastViewport, useToast } from "@/components/shared/toast";
+import { updateProductOrderStatus, deleteProductOrder, getProductOrderDeletion } from "@/lib/actions/product-orders";
+import { useVerifiedDelete } from "@/lib/hooks/use-verified-delete";
+import { useBusinessNames } from "@/lib/hooks/use-business-names";
+import { LoadFailed } from "@/components/shared/load-failed";
 import { fulfillmentCityLabel } from "@/lib/config/flormar-branches";
+import { orderDeleteErrorMessage, orderStatusErrorMessage } from "@/lib/utils/order-status-error";
+import { useOrderStatusChange } from "@/lib/hooks/use-order-status-change";
+import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import type { AdminProductOrder } from "@/lib/data/product-orders";
 import type { ProductOrder } from "@/types";
 
@@ -82,7 +89,8 @@ function exportCsv(orders: AdminProductOrder[]) {
  * AdminBookingsList, generalized: "hotel" filter becomes "business" (any
  * OrderableListingType), "dates" column becomes the line-item basket.
  */
-export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[] }) {
+export function AdminProductOrdersList({ orders: rows }: { orders: AdminProductOrder[] }) {
+  const orders = useBusinessNames(rows);
   const t = useTranslations("admin");
   const tp = useTranslations("productOrder");
   const locale = useLocale();
@@ -90,34 +98,62 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [businessFilter, setBusinessFilter] = useState("all");
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const { toast, showToast, dismiss } = useToast();
+
+  // The select shows the chosen status while it saves (no flash back to the old one), one request
+  // per order, success only when the server confirmed the row changed, previous status + translated
+  // message on failure, then the list is refreshed to show what is really stored.
+  const byId = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+  const statusChange = useOrderStatusChange({
+    orders,
+    send: (orderId, status) => {
+      const order = byId.get(orderId);
+      if (!order) return Promise.resolve({ ok: false, code: "invalid" } as const);
+      return updateProductOrderStatus(order.id, order.listingType, order.listingId, status, [window.location.pathname]);
+    },
+    onResult: (result) => {
+      if (result?.ok) showToast("success", tp("statusUpdateSaved"));
+      else showToast("error", orderStatusErrorMessage(tp, result));
+    },
+    refresh: () => router.refresh(),
+  });
+  const { displayStatus, isSaving } = statusChange;
 
   function onChangeStatus(order: AdminProductOrder, status: ProductOrder["status"]) {
-    setPendingId(order.id);
-    startTransition(async () => {
-      const result = await updateProductOrderStatus(order.id, order.listingType, order.listingId, status, [window.location.pathname]);
-      if (result.ok) router.refresh();
-      else alert(result.error ?? t("somethingWentWrong"));
-      setPendingId(null);
-    });
+    if (order.branchesUnknown) return;
+    void statusChange.change(order, status);
   }
 
+  // Delete: one at a time; an unknown outcome is verified before anything is said, and the order
+  // stays locked ("Check again") until it is known whether the delete went through.
+  const del = useVerifiedDelete({
+    send: (orderId) => {
+      const order = byId.get(orderId);
+      if (!order) return Promise.resolve({ ok: false, code: "failed" } as const);
+      return deleteProductOrder(order.id, order.listingType, order.listingId, [window.location.pathname]);
+    },
+    verify: (orderId) => {
+      const order = byId.get(orderId);
+      return order ? getProductOrderDeletion(order.id, order.listingType, order.listingId) : Promise.resolve("unknown" as const);
+    },
+    messages: { deleted: tp("orderDeleted"), notDone: tp("deleteNotDone"), blocked: tp("deleteBlocked"), refused: (r) => orderDeleteErrorMessage(tp, r) },
+    notify: showToast,
+    refresh: () => router.refresh(),
+    onDeleted: (orderId) => {
+      if (expandedId === orderId) setExpandedId(null);
+    },
+  });
+  const deletingId = del.busyId;
+
   function onDeleteOrder(order: AdminProductOrder) {
+    if (order.keptAsRecord || order.branchesUnknown || deletingId || isSaving(order.id)) return;
+    if (del.blockedIds.has(order.id)) {
+      void del.recheck(order.id); // settle the unknown outcome first; never a second delete
+      return;
+    }
     if (!confirm(t("confirmDeleteProductOrder", { reference: order.orderReference }))) return;
-    setDeletingId(order.id);
-    startTransition(async () => {
-      const result = await deleteProductOrder(order.id, order.listingType, order.listingId, [window.location.pathname]);
-      if (result.ok) {
-        if (expandedId === order.id) setExpandedId(null);
-        router.refresh();
-      } else {
-        alert(result.error ?? t("somethingWentWrong"));
-      }
-      setDeletingId(null);
-    });
+    void del.remove(order.id);
   }
 
   const businesses = useMemo(() => {
@@ -143,6 +179,7 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
 
   return (
     <div>
+      {orders.some((o) => o.branchesUnknown) && <LoadFailed what="orderActions" compact />}
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 items-center gap-2 rounded-full border border-ink/12 bg-white px-4 py-2.5 dark:border-white/15 dark:bg-white/5 sm:max-w-sm">
           <Search size={16} className="shrink-0 text-ink/40 dark:text-sand/40" aria-hidden="true" />
@@ -205,15 +242,22 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
           <div className="flex flex-col gap-3 sm:hidden">
             {filtered.map((o) => {
               const isExpanded = expandedId === o.id;
+              const shown = displayStatus(o);
+              const saving = isSaving(o.id);
               return (
                 <div key={o.id} className="rounded-xl2 border border-ink/8 bg-white p-4 dark:border-white/10 dark:bg-white/[0.03]">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{o.customerName}</p>
                       <p className="truncate text-xs text-ink/50 dark:text-sand/50">{o.businessName}</p>
+                      {o.keptAsRecord && !o.branchId && (
+                        <a href={`/${locale}/branches/unassigned`} className="mt-0.5 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:underline dark:bg-amber-400/15 dark:text-amber-300" data-testid="order-no-branch">
+                          {branchConsoleText("noBranchYet", locale)}
+                        </a>
+                      )}
                       <p className="mt-0.5 font-mono text-[11px] text-ink/40 dark:text-sand/40">{o.orderReference}</p>
                     </div>
-                    <p className="shrink-0 font-semibold">{o.total != null ? `$${o.total.toFixed(2)}` : "—"}</p>
+                    <p className="shrink-0 font-semibold">{o.total != null ? <bdi dir="ltr">${o.total.toFixed(2)}</bdi> : "—"}</p>
                   </div>
 
                   <button
@@ -239,25 +283,33 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                       <p className="text-ink/60 dark:text-sand/60">
                         {t("productOrdersCreatedAtLabel")}: {formatDateTime(o.createdAt, locale)}
                       </p>
-                      <p className="break-words text-ink/60 dark:text-sand/60">{o.customerPhone}</p>
+                      <p className="break-words text-ink/60 dark:text-sand/60"><bdi dir="ltr">{o.customerPhone}</bdi></p>
+                      {o.branchesUnknown ? null : o.keptAsRecord ? (
+                      <span className="text-xs text-ink/45 dark:text-sand/45">{tp("deleteKeptRecord")}</span>
+                      ) : (
                       <button
                         type="button"
                         onClick={() => onDeleteOrder(o)}
-                        disabled={deletingId === o.id || (o.status !== "completed" && o.status !== "cancelled")}
+                        disabled={!!deletingId || saving || (!del.blockedIds.has(o.id) && o.status !== "completed" && o.status !== "cancelled")}
                         className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 disabled:opacity-40 dark:border-red-400/30 dark:text-red-300"
                       >
                         {deletingId === o.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Trash2 size={13} aria-hidden="true" />}
-                        {t("productOrdersDeleteAction")}
+                        {del.blockedIds.has(o.id) ? tp("checkAgain") : t("productOrdersDeleteAction")}
                       </button>
+                      )}
                     </div>
                   )}
 
                   <div className="mt-2.5 flex items-center gap-2 border-t border-ink/8 pt-2.5 dark:border-white/10">
+                    {o.branchesUnknown ? (
+                      <span className={`rounded-full px-2.5 py-1.5 text-xs font-bold ${STATUS_STYLES[shown]}`}>{t(`bookingStatus_${shown}` as "bookingStatus_pending")}</span>
+                    ) : (
                     <select
-                      value={o.status}
-                      disabled={isPending && pendingId === o.id}
+                      value={shown}
+                      disabled={saving}
+                      aria-busy={saving}
                       onChange={(e) => onChangeStatus(o, e.target.value as ProductOrder["status"])}
-                      className={`w-full rounded-full border-0 px-2.5 py-1.5 text-xs font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[o.status]}`}
+                      className={`w-full rounded-full border-0 px-2.5 py-1.5 text-xs font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[shown]}`}
                     >
                       {(["pending", "confirmed", "preparing", "ready", "out_for_delivery", "completed", "cancelled"] as const).map((s) => (
                         <option key={s} value={s}>
@@ -265,7 +317,12 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                         </option>
                       ))}
                     </select>
-                    {isPending && pendingId === o.id && <Loader2 size={14} className="shrink-0 animate-spin text-ink/40" />}
+                    )}
+                    {saving && (
+                      <span role="status" className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink/50 dark:text-sand/50">
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" /> {tp("statusSaving")}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -288,6 +345,8 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
             <tbody className="divide-y divide-ink/5 dark:divide-white/5">
               {filtered.map((o) => {
                 const isExpanded = expandedId === o.id;
+                const shown = displayStatus(o);
+                const saving = isSaving(o.id);
                 return (
                 <Fragment key={o.id}>
                   <tr>
@@ -305,10 +364,15 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-medium">{o.businessName}</p>
+                      {o.keptAsRecord && !o.branchId && (
+                        <a href={`/${locale}/branches/unassigned`} className="mt-0.5 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 hover:underline dark:bg-amber-400/15 dark:text-amber-300" data-testid="order-no-branch">
+                          {branchConsoleText("noBranchYet", locale)}
+                        </a>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-medium">{o.customerName}</p>
-                      <p className="text-xs text-ink/50 dark:text-sand/50">{o.customerPhone}</p>
+                      <p className="text-xs text-ink/50 dark:text-sand/50"><bdi dir="ltr">{o.customerPhone}</bdi></p>
                     </td>
                     <td className="px-4 py-3 text-xs">
                       {o.items.map((i) => (
@@ -328,14 +392,18 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                         </div>
                       ))}
                     </td>
-                    <td className="px-4 py-3 font-semibold">{o.total != null ? `$${o.total.toFixed(2)}` : "—"}</td>
+                    <td className="px-4 py-3 font-semibold">{o.total != null ? <bdi dir="ltr">${o.total.toFixed(2)}</bdi> : "—"}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
+                        {o.branchesUnknown ? (
+                          <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_STYLES[shown]}`}>{t(`bookingStatus_${shown}` as "bookingStatus_pending")}</span>
+                        ) : (
                         <select
-                          value={o.status}
-                          disabled={isPending && pendingId === o.id}
+                          value={shown}
+                          disabled={saving}
+                      aria-busy={saving}
                           onChange={(e) => onChangeStatus(o, e.target.value as ProductOrder["status"])}
-                          className={`rounded-full border-0 px-2.5 py-1 text-[11px] font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[o.status]}`}
+                          className={`rounded-full border-0 px-2.5 py-1 text-[11px] font-bold capitalize outline-none disabled:opacity-60 ${STATUS_STYLES[shown]}`}
                         >
                           {(["pending", "confirmed", "preparing", "ready", "out_for_delivery", "completed", "cancelled"] as const).map((s) => (
                             <option key={s} value={s}>
@@ -343,7 +411,12 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                             </option>
                           ))}
                         </select>
-                        {isPending && pendingId === o.id && <Loader2 size={12} className="animate-spin text-ink/40" />}
+                        )}
+                        {saving && (
+                          <span role="status" className="flex items-center gap-1 text-[11px] font-semibold text-ink/50 dark:text-sand/50">
+                            <Loader2 size={12} className="animate-spin" aria-hidden="true" /> {tp("statusSaving")}
+                          </span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -357,20 +430,20 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                                 <OrderItemThumb src={i.productImage} alt={i.productName} size={40} />
                                 <span className="min-w-0 flex-1 text-ink/70 dark:text-sand/70">
                                   {i.productName}{i.variantName ? ` (${i.variantName})` : ""} × {i.quantity}
-                                  <span className="text-ink/40 dark:text-sand/40"> (${i.unitPrice.toFixed(2)} {tp("unitPriceLabel").toLowerCase()})</span>
+                                  <span className="text-ink/40 dark:text-sand/40"> (<bdi dir="ltr">${i.unitPrice.toFixed(2)}</bdi> {tp("unitPriceLabel").toLowerCase()})</span>
                                   {i.addons.length > 0 && <span className="text-ink/40 dark:text-sand/40"> ({i.addons.map((a) => a.name).join(", ")})</span>}
                                 </span>
-                                <span className="shrink-0 font-semibold">${i.lineTotal.toFixed(2)}</span>
+                                <span className="shrink-0 font-semibold"><bdi dir="ltr">${i.lineTotal.toFixed(2)}</bdi></span>
                               </div>
                             ))}
                             <div className="flex items-center justify-between border-t border-ink/8 pt-1 dark:border-white/10">
                               <span className="text-ink/60 dark:text-sand/60">{tp("subtotalLabel")}</span>
-                              <span>${o.subtotal.toFixed(2)}</span>
+                              <span><bdi dir="ltr">${o.subtotal.toFixed(2)}</bdi></span>
                             </div>
                             {!!o.taxAmount && (
                               <div className="flex items-center justify-between text-ink/60 dark:text-sand/60">
                                 <span>{o.taxRate ? tp("taxLabel", { rate: (o.taxRate * 100).toFixed(o.taxRate * 100 % 1 === 0 ? 0 : 1) }) : tp("taxLabelZero")}</span>
-                                <span>${o.taxAmount.toFixed(2)}</span>
+                                <span><bdi dir="ltr">${o.taxAmount.toFixed(2)}</bdi></span>
                               </div>
                             )}
                             {/* No delivery-fee column exists on product_orders today — subtotal
@@ -379,11 +452,11 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                                 keeps working correctly the moment a delivery fee is introduced. */}
                             <div className="flex items-center justify-between font-bold">
                               <span>{tp("totalLabel")}</span>
-                              <span>${(o.total ?? o.subtotal).toFixed(2)}</span>
+                              <span><bdi dir="ltr">${(o.total ?? o.subtotal).toFixed(2)}</bdi></span>
                             </div>
                           </div>
                           <div className="space-y-1 text-xs text-ink/60 dark:text-sand/60">
-                            <p>{t("productOrdersStatusLabel")}: {t(`bookingStatus_${o.status}` as "bookingStatus_pending")}</p>
+                            <p>{t("productOrdersStatusLabel")}: {t(`bookingStatus_${shown}` as "bookingStatus_pending")}</p>
                             <p>{t("productOrdersCreatedAtLabel")}: {formatDateTime(o.createdAt, locale)}</p>
                             <p>{tp("fulfillmentLabel")}: {o.fulfillmentType === "delivery" ? tp("fulfillmentDelivery") : tp("fulfillmentPickup")}</p>
                             {o.deliveryAddress && <p>{tp("deliveryAddressLabel")}: {o.deliveryAddress}</p>}
@@ -394,7 +467,7 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                           {(o.recipientName || o.recipientPhone || o.occasion || o.messageNote || o.notes) && (
                             <div className="space-y-1 text-xs text-ink/60 dark:text-sand/60">
                               {o.recipientName && <p>{tp("recipientNameLabel")}: {o.recipientName}</p>}
-                              {o.recipientPhone && <p>{tp("recipientPhoneLabel")}: {o.recipientPhone}</p>}
+                              {o.recipientPhone && <p>{tp("recipientPhoneLabel")}: <bdi dir="ltr">{o.recipientPhone}</bdi></p>}
                               {o.occasion && <p>{tp("occasionLabel")}: {o.occasion}</p>}
                               {o.messageNote && <p>{tp("messageNoteLabel")}: {o.messageNote}</p>}
                               {o.notes && <p>{t("productOrdersNotesLabel")}: {o.notes}</p>}
@@ -403,16 +476,20 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
                         </div>
 
                         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-ink/8 pt-3 dark:border-white/10">
+                          {o.branchesUnknown ? null : o.keptAsRecord ? (
+                          <span className="text-xs text-ink/45 dark:text-sand/45">{tp("deleteKeptRecord")}</span>
+                          ) : (
                           <button
                             type="button"
                             onClick={() => onDeleteOrder(o)}
-                            disabled={deletingId === o.id || (o.status !== "completed" && o.status !== "cancelled")}
+                            disabled={!!deletingId || saving || (!del.blockedIds.has(o.id) && o.status !== "completed" && o.status !== "cancelled")}
                             className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-600 transition-colors hover:border-red-400 hover:bg-red-50 disabled:opacity-40 dark:border-red-400/30 dark:text-red-300 dark:hover:bg-red-400/10"
                           >
                             {deletingId === o.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Trash2 size={13} aria-hidden="true" />}
-                            {t("productOrdersDeleteAction")}
+                            {del.blockedIds.has(o.id) ? tp("checkAgain") : t("productOrdersDeleteAction")}
                           </button>
-                          {o.status !== "completed" && o.status !== "cancelled" && (
+                          )}
+                          {!o.branchesUnknown && !o.keptAsRecord && o.status !== "completed" && o.status !== "cancelled" && (
                             <span className="text-xs text-ink/40 dark:text-sand/40">{t("productOrdersDeleteHint")}</span>
                           )}
                         </div>
@@ -427,6 +504,7 @@ export function AdminProductOrdersList({ orders }: { orders: AdminProductOrder[]
           </div>
         </>
       )}
+      <ToastViewport toast={toast} onDismiss={dismiss} />
     </div>
   );
 }

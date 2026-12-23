@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Loader2 } from "lucide-react";
 import { SecondaryButton } from "@/components/shared/buttons";
 import type { Locale } from "@/lib/i18n/config";
+import { safeNextPath } from "@/lib/auth/safe-next";
 
 export function OAuth({
   locale,
@@ -20,9 +21,7 @@ export function OAuth({
 
   const searchParams = useSearchParams();
   const requestedNext = searchParams.get("next");
-  const next = requestedNext?.startsWith(`/${locale}/`)
-    ? requestedNext
-    : `/${locale}/dashboard`;
+  const next = safeNextPath(locale, requestedNext) ?? `/${locale}/dashboard`;
 
   async function signInWithGoogle() {
     try {

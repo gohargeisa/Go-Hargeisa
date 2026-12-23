@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import type { Locale } from "@/lib/i18n/config";
 import { requireUser } from "@/lib/supabase/guards";
 import { getMyAccessibleBranches } from "@/lib/auth/branch-access";
@@ -24,6 +23,9 @@ import { branchName, type BranchRole, type PartnerBranch } from "@/lib/branches/
 import { CentralNav } from "@/components/branches/central-nav";
 import { ReturnForm } from "@/components/branches/return-form";
 import { StatusCorrection } from "@/components/branches/status-correction";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
+import { AUTH_UNAVAILABLE, unlessUnavailable } from "@/lib/auth/unavailable-error";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Returns", robots: { index: false, follow: false } };
@@ -58,10 +60,12 @@ export default async function ReturnsPage({
     allowed = preview.branches.map((b) => ({ branch: b, role: previewRole(preview.persona, b) })).filter((x): x is { branch: PartnerBranch; role: BranchRole } => !!x.role && RETURN_ROLES.includes(x.role));
   } else {
     const user = await requireUser(locale, path);
-    if (!user) notFound();
-    allowed = (await getMyAccessibleBranches()).filter((a) => RETURN_ROLES.includes(a.role)).map((a) => ({ branch: a.branch, role: a.role }));
+    if (!user) return <InlineNotFound locale={locale} />;
+    const access = await unlessUnavailable(getMyAccessibleBranches());
+    if (access === AUTH_UNAVAILABLE) return <InlineAuthUnavailable locale={locale} />;
+    allowed = access.filter((a) => RETURN_ROLES.includes(a.role)).map((a) => ({ branch: a.branch, role: a.role }));
   }
-  if (allowed.length === 0) notFound();
+  if (allowed.length === 0) return <InlineNotFound locale={locale} />;
   const roleOf = new Map(allowed.map((a) => [a.branch.id, a.role]));
   const isCentral = allowed.some((a) => a.role === "supervisor" || a.role === "platform_owner");
   const scope = allowed.map((a) => a.branch).filter((b) => !searchParams.branch || b.id === searchParams.branch);
@@ -84,7 +88,7 @@ export default async function ReturnsPage({
   let detail: ReturnOrderDetail | null = null;
   if (searchParams.order) {
     detail = preview ? samples.find((s) => s.id === searchParams.order) ?? null : await getReturnOrderDetail(searchParams.order, scopeIds);
-    if (!detail) notFound();
+    if (!detail) return <InlineNotFound locale={locale} />;
   }
 
   // ---- list + net sales ----

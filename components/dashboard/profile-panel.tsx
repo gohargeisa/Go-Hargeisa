@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Loader2 } from "lucide-react";
 import { ImageUploader } from "@/components/shared/image-uploader";
@@ -12,6 +12,10 @@ import { PrimaryButton } from "@/components/shared/buttons";
 import type { Locale } from "@/lib/i18n/config";
 
 const BIO_MAX_LENGTH = 280;
+
+export function changedFields<T extends Record<string, string>>(stored: T, values: T): Partial<T> {
+  return Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== stored[key])) as Partial<T>;
+}
 
 export function ProfilePanel({
   locale,
@@ -35,6 +39,8 @@ export function ProfilePanel({
   const [avatarUrl, setAvatarUrl] = useState(initialAvatar);
   const [phone, setPhone] = useState(initialPhone);
   const [bio, setBio] = useState(initialBio);
+  // What is stored, as last read or saved: only fields that differ from it are ever sent.
+  const stored = useRef({ fullName: initialName, avatarUrl: initialAvatar, phone: initialPhone, bio: initialBio });
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -56,13 +62,16 @@ export function ProfilePanel({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const result = await updateProfile(locale, { fullName, avatarUrl, phone, bio });
+      const values = { fullName, avatarUrl, phone, bio };
+      const changes = changedFields(stored.current, values);
+      const result = await updateProfile(locale, changes);
       if (!result.ok) {
         setError(result.error ?? t("genericError"));
         showToast("error", result.error ?? t("genericError"));
         return;
       }
 
+      stored.current = values;
       setDirty(false);
       showToast("success", t("profileSavedToast"));
 
@@ -71,6 +80,7 @@ export function ProfilePanel({
       // fires a USER_UPDATED event, which components/layout/use-header-
       // user.ts is already subscribed to. That's what makes the header's
       // avatar/name update everywhere immediately, with no page refresh.
+      if (changes.fullName === undefined && changes.avatarUrl === undefined) return;
       try {
         await createClient().auth.updateUser({ data: { full_name: fullName, avatar_url: avatarUrl || null } });
       } catch {

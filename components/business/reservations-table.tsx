@@ -1,7 +1,7 @@
 "use client";
 import { formatTime } from "@/lib/i18n/format-date";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { Check, Eye, X } from "lucide-react";
@@ -59,10 +59,10 @@ function ReservationDetailModal({
 }) {
   const t = useTranslations("businessDashboard");
   const locale = useLocale();
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     [t("reference"), reservation.reservationReference],
     [t("customerName"), reservation.customerName],
-    [t("phone"), reservation.customerPhone],
+    [t("phone"), <bdi key="phone" dir="ltr">{reservation.customerPhone}</bdi>],
     [t("reservationDate"), formatDate(reservation.reservationDate)],
     [t("reservationTime"), formatTime12h(reservation.reservationTime.slice(0, 5))],
     [guestsLabel, String(reservation.guestsCount)],
@@ -161,7 +161,7 @@ export function ReservationsTable({
               <tr key={r.id}>
                 <td className="px-4 py-3 font-mono text-xs text-ink/50 dark:text-sand/50">{r.reservationReference}</td>
                 <td className="px-4 py-3 font-medium">{r.customerName}</td>
-                <td className="px-4 py-3 text-ink/60 dark:text-sand/60">{r.customerPhone}</td>
+                <td className="px-4 py-3 text-ink/60 dark:text-sand/60"><bdi dir="ltr">{r.customerPhone}</bdi></td>
                 <td className="px-4 py-3 text-ink/60 dark:text-sand/60">{formatDate(r.reservationDate)}</td>
                 <td className="px-4 py-3 text-ink/60 dark:text-sand/60">{formatTime12h(r.reservationTime.slice(0, 5))}</td>
                 <td className="px-4 py-3 text-ink/60 dark:text-sand/60">{r.guestsCount}</td>
@@ -238,7 +238,7 @@ export function ReservationsTable({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate font-semibold">{r.customerName}</p>
-                <p className="text-xs text-ink/50 dark:text-sand/50">{r.customerPhone}</p>
+                <p className="text-xs text-ink/50 dark:text-sand/50"><bdi dir="ltr">{r.customerPhone}</bdi></p>
                 <p className="font-mono text-[11px] text-ink/40 dark:text-sand/40">{r.reservationReference}</p>
               </div>
               <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${STATUS_STYLES[r.status]}`}>

@@ -8,6 +8,7 @@ import { ProductsManager } from "@/components/business/products-manager";
 import { canEditSharedPrices, getCatalogueMode } from "@/lib/data/branches";
 import { loadCatalogueEditorData } from "@/lib/data/catalogue-editor";
 import { AddonGroupsManager } from "@/components/business/addon-groups-manager";
+import { LoadFailed } from "@/components/shared/load-failed";
 
 export const metadata: Metadata = { title: "Products — Dashboard", robots: { index: false } };
 
@@ -52,9 +53,12 @@ export default async function ProductsPage({ params: { locale } }: { params: { l
         </div>
       )}
 
-      <div className="pt-4">
-        <ProductsManager listingId={listing.id} initialProducts={rows} variantsByProduct={variantsByProduct} revalidatePaths={[currentPath]} locale={locale} listingType={listingType} canEditPrices={await canEditSharedPrices(listingType, listing.id)} catalogueMode={catalogueMode} />
-      </div>
+      {/* Could not find out who may edit this catalogue: the products stay visible, without tools. */}
+      {catalogueMode === "unavailable" && <LoadFailed what="productTools" compact />}
+
+      {!(catalogueMode === "unavailable" && rows.length === 0) && <div className="pt-4">
+        <ProductsManager listingId={listing.id} initialProducts={rows} variantsByProduct={variantsByProduct} revalidatePaths={[currentPath]} locale={locale} listingType={listingType} canEditPrices={await canEditSharedPrices(listingType, listing.id)} catalogueMode={catalogueMode === "unavailable" ? "readonly" : catalogueMode} />
+      </div>}
     </div>
   );
 }

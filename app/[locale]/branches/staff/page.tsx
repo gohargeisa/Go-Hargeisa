@@ -7,6 +7,8 @@ import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import { branchName } from "@/lib/branches/types";
 import { CentralNav } from "@/components/branches/central-nav";
 import { BranchStaffManager } from "@/components/branches/branch-staff-manager";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "All staff", robots: { index: false, follow: false } };
@@ -20,7 +22,10 @@ export const metadata: Metadata = { title: "All staff", robots: { index: false, 
 export default async function CentralStaffPage({ params: { locale }, searchParams }: { params: { locale: Locale }; searchParams: { as?: string } }) {
   const m = (k: Parameters<typeof branchConsoleText>[0]) => branchConsoleText(k, locale);
   const path = `/${locale}/branches/staff`;
-  const { scope, preview, query } = await resolveCentralPage(locale, path, searchParams.as);
+  const central = await resolveCentralPage(locale, path, searchParams.as);
+  if (central === "unavailable") return <InlineAuthUnavailable locale={locale} />;
+  if (!central) return <InlineNotFound locale={locale} />;
+  const { scope, preview, query } = central;
   const teams: { id: string; name: string; staff: BranchStaffRow[] }[] = await Promise.all(
     scope.branches.map(async (b) => ({
       id: b.id,

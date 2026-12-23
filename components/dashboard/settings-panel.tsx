@@ -10,12 +10,14 @@ import { FlagIcon } from "@/components/shared/flag-icon";
 import { useToast, ToastViewport } from "@/components/shared/toast";
 import { updateNotificationPreferences } from "@/lib/actions/account-settings";
 import { SettingsSection } from "@/components/dashboard/settings-section";
+import { LoadFailed } from "@/components/shared/load-failed";
 
 export function SettingsPanel({
   locale,
   email,
   memberSince,
   hasPassword,
+  preferencesLoaded,
   initialNotifyActivity,
   initialNotifyMarketing,
   initialNotifyInApp,
@@ -25,6 +27,9 @@ export function SettingsPanel({
   email: string;
   memberSince: string;
   hasPassword: boolean;
+  /** false = the saved preferences could not be read. Every switch saves ALL of them, so none is
+   * shown: one tap would overwrite the real choices with defaults. */
+  preferencesLoaded: boolean;
   initialNotifyActivity: boolean;
   initialNotifyMarketing: boolean;
   initialNotifyInApp: boolean;
@@ -72,14 +77,18 @@ export function SettingsPanel({
       </SettingsSection>
 
       <SettingsSection icon={Check} title={t("notificationPreferencesTitle")}>
-        <NotificationToggles
-          locale={locale}
-          initialNotifyActivity={initialNotifyActivity}
-          initialNotifyMarketing={initialNotifyMarketing}
-          initialNotifyInApp={initialNotifyInApp}
-          initialNotifyCategories={initialNotifyCategories}
-          showToast={showToast}
-        />
+        {preferencesLoaded ? (
+          <NotificationToggles
+            locale={locale}
+            initialNotifyActivity={initialNotifyActivity}
+            initialNotifyMarketing={initialNotifyMarketing}
+            initialNotifyInApp={initialNotifyInApp}
+            initialNotifyCategories={initialNotifyCategories}
+            showToast={showToast}
+          />
+        ) : (
+          <LoadFailed what="preferences" compact />
+        )}
       </SettingsSection>
 
       <ToastViewport toast={toast} onDismiss={dismiss} />

@@ -1,7 +1,7 @@
 "use client";
 import { formatTime } from "@/lib/i18n/format-date";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { Eye } from "lucide-react";
@@ -60,9 +60,9 @@ function AppointmentDetailModal({
 }) {
   const t = useTranslations("appointments");
   const locale = useLocale();
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     [t(isMedical ? "patientName" : "customerLabel"), appointment.patientName],
-    [t("phone"), appointment.patientPhone],
+    [t("phone"), <bdi key="phone" dir="ltr">{appointment.patientPhone}</bdi>],
     [t(isMedical ? "doctorLabel" : "staffLabel"), appointment.doctorName],
     [t("appointmentDate"), formatDate(appointment.appointmentDate)],
     [t("appointmentTime"), formatTime12h(appointment.appointmentTime)],

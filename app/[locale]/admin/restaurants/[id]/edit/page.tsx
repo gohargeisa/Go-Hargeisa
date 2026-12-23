@@ -1,6 +1,5 @@
 import type { Database } from "@/types/database";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireListingsAccess } from "@/lib/supabase/guards";
@@ -9,6 +8,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { RestaurantForm } from "@/components/admin/restaurant-form";
 import { getUserDisplayInfo } from "@/lib/actions/claims";
 import type { OpeningHoursGroup, MediaVideo } from "@/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 export const metadata: Metadata = { title: "Edit Restaurant — Admin" };
 
@@ -39,14 +39,14 @@ export default async function EditRestaurantPage({
     .single();
 
   if (error || !data) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const restaurant =
     data as unknown as Database["public"]["Tables"]["restaurants"]["Row"];
 
   if (access?.role === "business_owner" && restaurant.owner_id !== access.userId) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const gallery = Array.isArray(restaurant.gallery)

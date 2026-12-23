@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createPublicClient } from "@/lib/supabase/public";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
+import { toAuthResult } from "@/lib/auth/auth-result";
+import { AuthUnavailableError } from "@/lib/auth/unavailable-error";
 import { getEnabledLoyaltyProgramForListing } from "@/lib/data/loyalty";
 import type { LoyaltyStaffRole } from "@/lib/loyalty/types";
 
@@ -41,10 +43,11 @@ export async function getStaffProgramContext(
   if (!program) return { state: "not_found" };
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const auth = toAuthResult(authData.user, authError);
+  // Not an answer about the session: message + retry, not the sign-in page.
+  if (auth.status === "unavailable") throw new AuthUnavailableError();
+  if (auth.status === "signed_out") {
     return { state: "unauthenticated", loginNext: `/${locale}/rewards/staff/${slug}` };
   }
 

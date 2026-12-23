@@ -3,7 +3,7 @@ import { dateFormatter } from "@/lib/i18n/format-date";
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Bell } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { BusinessSwitcher } from "@/components/business/business-switcher";
 import type { Locale } from "@/lib/i18n/config";
@@ -51,10 +51,14 @@ export function BusinessHeader({
 
         <Link
           href={`/${locale}/business/messages`}
-          aria-label={t("notifications")}
+          // Unread CUSTOMER MESSAGES (business layout counts unread business_messages), not system
+          // notifications - those live in the global header bell. A second bell icon here read as a
+          // duplicate notification bell with a different number.
+          aria-label={t("navMessages")}
+          title={t("navMessages")}
           className="relative flex h-10 w-10 items-center justify-center rounded-full border border-ink/10 text-ink transition-colors hover:border-primary hover:text-primary dark:border-white/15 dark:text-white"
         >
-          <Bell size={18} aria-hidden="true" />
+          <MessageSquare size={18} aria-hidden="true" />
           {unreadCount > 0 && (
             <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-700 px-1 text-[10px] font-bold text-white">
               {unreadCount > 9 ? "9+" : unreadCount}

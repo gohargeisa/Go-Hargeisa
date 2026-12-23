@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { isAccessCheckUnavailable } from "@/lib/utils/supabase-errors";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { FLORMAR_PREVIEW_SERVICE_ID, isFlormarLocalPreviewEnabled } from "@/lib/data/flormar-local-preview-fixture";
@@ -71,11 +72,11 @@ export function getPreviewBranches(listingId: string, env: NodeJS.ProcessEnv = p
   ];
 }
 
-/** Public branch list of one business (empty for single-location businesses). */
-export const getBranchesForListing = cache(async function _getBranchesForListing(
+/** The branches, or why there is no list: the table isn't there (migration not applied) / the read failed. */
+const readBranches = cache(async function _readBranches(
   listingType: string,
   listingId: string
-): Promise<PartnerBranch[] | null> {
+): Promise<PartnerBranch[] | "no_table" | "unavailable"> {
   const preview = getPreviewBranches(listingId);
   if (preview) return preview;
   if (!isSupabaseConfigured()) return [];
@@ -86,11 +87,17 @@ export const getBranchesForListing = cache(async function _getBranchesForListing
     .eq("listing_type", listingType)
     .eq("listing_id", listingId)
     .order("sort_order");
-  // null = the branches table isn't there yet (migration not applied) — the
-  // caller keeps the previous behaviour.
-  if (error) return null;
+  if (error) return error.code === "42P01" || error.code === "PGRST205" ? "no_table" : "unavailable";
   return ((data ?? []) as unknown as PartnerBranchRow[]).map(mapBranchRow);
 });
+
+/** Public branch list of one business (empty for single-location businesses). */
+export async function getBranchesForListing(listingType: string, listingId: string): Promise<PartnerBranch[] | null> {
+  const branches = await readBranches(listingType, listingId);
+  // null = the branches table isn't there yet (migration not applied) or could not be read — the
+  // caller keeps the previous behaviour.
+  return typeof branches === "string" ? null : branches;
+}
 
 /**
  * Branches for the storefront cart/checkout, with what each ACTIVE branch
@@ -133,8 +140,9 @@ export async function getCartBranchesForListing(
  * owner only) — the same rule its price trigger enforces on every write.
  */
 export async function canEditSharedPrices(listingType: string, listingId: string): Promise<boolean> {
-  const branches = await getBranchesForListing(listingType, listingId);
-  if (!branches || branches.length === 0) return true;
+  const branches = await readBranches(listingType, listingId);
+  if (branches === "unavailable") return false; // unknown is not "no branches"
+  if (branches === "no_table" || branches.length === 0) return true;
   if (!isSupabaseConfigured()) return false;
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("can_manage_shared_prices" as never, { p_listing_type: listingType, p_listing_id: listingId } as never);
@@ -147,11 +155,13 @@ export async function canEditSharedPrices(listingType: string, listingId: string
  *   no branches → "full" (unchanged behaviour);
  *   platform owner / central supervisor → "full";
  *   the business owner → "content" (names, descriptions, image, featured);
- *   anyone else (e.g. a business-wide team member) → "readonly".
+ *   anyone else (e.g. a business-wide team member) → "readonly";
+ *   could not be determined (a read failed) → "unavailable": no editing tools, message + retry.
  */
-export async function getCatalogueMode(listingType: string, listingId: string): Promise<"full" | "content" | "readonly"> {
-  const branches = await getBranchesForListing(listingType, listingId);
-  if (!branches || branches.length === 0) return "full";
+export async function getCatalogueMode(listingType: string, listingId: string): Promise<"full" | "content" | "readonly" | "unavailable"> {
+  const branches = await readBranches(listingType, listingId);
+  if (branches === "unavailable") return "unavailable";
+  if (branches === "no_table" || branches.length === 0) return "full";
   if (!isSupabaseConfigured()) return "readonly";
   const supabase = await createClient();
   const [central, owner] = await Promise.all([
@@ -159,12 +169,18 @@ export async function getCatalogueMode(listingType: string, listingId: string): 
     supabase.rpc("branch_is_listing_owner" as never, { p_listing_type: listingType, p_listing_id: listingId } as never),
   ]);
   if (!central.error && central.data === true) return "full";
+  if (isAccessCheckUnavailable(central.error, central.status)) return "unavailable";
   if (!owner.error && owner.data === true) return "content";
+  if (isAccessCheckUnavailable(owner.error, owner.status)) return "unavailable";
   return "readonly";
 }
 
-/** True when this business is split into branches (its orders are then read-only on /business). */
-export async function isMultiBranchListing(listingType: string, listingId: string): Promise<boolean> {
-  const branches = await getBranchesForListing(listingType, listingId);
-  return !!branches && branches.length > 0;
+/**
+ * Is this business split into branches (its orders are then read-only on /business)? "unknown" = the
+ * read failed: callers must not offer changes, nor describe the business as having no branches.
+ */
+export async function readMultiBranch(listingType: string, listingId: string): Promise<"yes" | "no" | "unknown"> {
+  const branches = await readBranches(listingType, listingId);
+  if (branches === "unavailable") return "unknown";
+  return branches !== "no_table" && branches.length > 0 ? "yes" : "no";
 }

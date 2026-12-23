@@ -1,6 +1,5 @@
 import type { Database } from "@/types/database";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireAdmin } from "@/lib/supabase/guards";
@@ -8,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { AttractionForm } from "@/components/admin/attraction-form";
 import type { MediaVideo, OpeningHoursGroup } from "@/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 export const metadata: Metadata = { title: "Edit Attraction — Admin" };
 
@@ -37,7 +37,7 @@ export default async function EditAttractionPage({
     .single();
 
   if (error || !data) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const attraction = data as unknown as Database["public"]["Tables"]["attractions"]["Row"];

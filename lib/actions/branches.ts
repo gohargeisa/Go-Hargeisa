@@ -2,10 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getBranchRole, requireBranchAccess, requireCentralForListing } from "@/lib/auth/branch-access";
+import { getBranchRole, requireBranchAccess, requireCentralForListing, roleAtLeast } from "@/lib/auth/branch-access";
 import { CORRECTION_TARGETS, canCorrectCompleted, canRecordReturn } from "@/lib/branches/returns";
+import { type OrderStatusUpdateResult } from "@/lib/utils/order-status-error";
+import { explainOrderRefusal, type BranchRoleForRefusal } from "@/lib/orders/refusal";
+import { isAccessCheckUnavailable, isTransientAuthError, isTransientDbError } from "@/lib/utils/supabase-errors";
+import { withTimeout } from "@/lib/utils/with-timeout";
+import { runWithDeadline } from "@/lib/orders/deadline";
 import type { ProductOrderStatus } from "@/types";
-import type { BranchStatus } from "@/lib/branches/types";
+import type { BranchRole, BranchStatus } from "@/lib/branches/types";
+
+/** Below the hosting platform's function limit, so the person gets an answer instead of a dead request. */
+const ORDER_ACTION_DEADLINE_MS = 15_000;
+const TIMED_OUT = "__order_action_timed_out__" as const;
 
 /**
  * Branch console actions. Each one:
@@ -30,22 +39,55 @@ function done(paths: string[]): Result {
   return { ok: true };
 }
 
-export async function updateBranchOrderStatus(branchId: string, orderId: string, status: ProductOrderStatus, paths: string[] = []): Promise<Result> {
-  try {
-    if (!UUID.test(orderId) || !ORDER_STATUSES.includes(status)) return { ok: false, error: "Invalid request" };
-    const { supabase } = await requireBranchAccess(branchId, "branch_staff");
-    const { data, error } = await supabase
-      .from("product_orders")
-      .update({ status, updated_at: new Date().toISOString() } as never)
-      .eq("id", orderId)
-      .eq("branch_id" as never, branchId)
-      .select("id");
-    if (error) return { ok: false, error: error.message };
-    if (!data?.length) return { ok: false, error: "Order not found in this branch" };
-    return done(paths);
-  } catch (e) {
-    return fail(e);
+/**
+ * Status change from the branch console. Returns a CODE (translated on screen in EN/AR/SO) instead
+ * of the database's English text, and tells a failed check ("could not reach the server, try
+ * again") apart from a refusal. The role is read the same way as requireBranchAccess
+ * (my_branch_access, from the database), but its failure is not mistaken for "no access".
+ * Database rules stay the final barrier: staff one step forward, managers not out of completed,
+ * nobody once returns are recorded (guard_product_order_update).
+ */
+export async function updateBranchOrderStatus(branchId: string, orderId: string, status: ProductOrderStatus, paths: string[] = []): Promise<OrderStatusUpdateResult> {
+  if (!UUID.test(orderId) || !UUID.test(branchId) || !ORDER_STATUSES.includes(status)) return { ok: false, code: "invalid" };
+  const controller = new AbortController();
+  const outcome = await withTimeout(
+    (async (): Promise<OrderStatusUpdateResult> => {
+      try {
+        const supabase = await createClient();
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+        if (!user) return { ok: false, code: isTransientAuthError(authError) ? "unavailable" : "signed_out" };
+
+        const { data: role, error: roleError, status: roleStatus } = await supabase.rpc("my_branch_access" as never, { p_branch_id: branchId } as never);
+        if (roleError) return { ok: false, code: isAccessCheckUnavailable(roleError, roleStatus) ? "unavailable" : "not_authorized" };
+        if (!roleAtLeast(role as unknown as BranchRole | null, "branch_staff")) return { ok: false, code: "not_authorized" };
+
+        const { data, error, status: httpStatus } = await supabase
+          .from("product_orders")
+          .update({ status, updated_at: new Date().toISOString() } as never)
+          .eq("id", orderId)
+          .eq("branch_id" as never, branchId)
+          .select("id")
+          .abortSignal(controller.signal);
+        // Refusal reason from the order's facts + the caller's role, text only as fallback — lib/orders/refusal.ts
+        if (error) return { ok: false, code: await explainOrderRefusal(supabase as never, orderId, status, role as BranchRoleForRefusal, error, httpStatus), detail: error.message };
+        if (!data?.length) return { ok: false, code: "not_saved" };
+        return { ok: true };
+      } catch {
+        return { ok: false, code: "unavailable" };
+      }
+    })(),
+    ORDER_ACTION_DEADLINE_MS,
+    TIMED_OUT
+  );
+  if (outcome === TIMED_OUT) {
+    controller.abort();
+    return { ok: false, code: "unavailable", detail: "timeout" };
   }
+  if (outcome.ok) for (const p of paths) revalidatePath(p);
+  return outcome;
 }
 
 export async function setBranchProductAvailability(
@@ -249,18 +291,137 @@ export async function searchProfilesForBranch(branchId: string, query: string): 
  * assign_legacy_order_branch() re-checks everything (role, order still
  * unassigned, branch of the same business, reason present) and writes the
  * audit row; the order's recorded city is never changed.
+ *
+ * Result CODES (translated on screen in EN/AR/SO), never the database's English text:
+ *   unavailable  the assignment was certainly NOT made (nothing was sent, or the server said so
+ *                before writing) — the person may try again;
+ *   unconfirmed  the write was sent but no answer came back in time AND the order's state could not
+ *                be read afterwards — the outcome is UNKNOWN; the screen must verify
+ *                (getLegacyOrderAssignment) before allowing another attempt.
+ * When the database refuses, the reason comes from the FACTS the caller can see, not the RAISE text.
+ * Re-sending an assignment that already went through is answered "ok" without a second write, so a
+ * retry can never create a second audit entry.
  */
-export async function assignLegacyOrder(orderId: string, branchId: string, reason: string, paths: string[] = []): Promise<Result> {
+export type AssignLegacyFailure =
+  | "invalid"
+  | "reason_required"
+  | "not_authorized"
+  | "not_found"
+  | "already_assigned"
+  | "wrong_branch"
+  | "unavailable"
+  | "unconfirmed"
+  | "failed";
+export type AssignLegacyResult = { ok: true } | { ok: false; code: AssignLegacyFailure };
+
+/** Below the hosting platform's function limit, leaving room for one verification read. */
+const ASSIGN_DEADLINE_MS = 11_000;
+const VERIFY_DEADLINE_MS = 3_000;
+
+type AssignmentState = "assigned_here" | "assigned_elsewhere" | "unassigned" | "gone" | "unknown";
+
+/** Where the order stands right now, as the caller is allowed to see it (RLS). */
+async function readAssignment(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orderId: string,
+  branchId: string,
+  signal?: AbortSignal
+): Promise<AssignmentState> {
+  let query = supabase.from("product_orders").select("branch_id").eq("id", orderId);
+  if (signal) query = query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle();
+  if (error) return "unknown";
+  if (!data) return "gone";
+  const current = (data as { branch_id: string | null }).branch_id;
+  return current === branchId ? "assigned_here" : current ? "assigned_elsewhere" : "unassigned";
+}
+
+/** One verification read with its own short deadline (after an unanswered write). */
+async function verifyAssignment(orderId: string, branchId: string): Promise<AssignmentState> {
+  const check = await runWithDeadline(VERIFY_DEADLINE_MS, async ({ signal }) => readAssignment(await createClient(), orderId, branchId, signal));
+  return check.finished ? check.value : "unknown";
+}
+
+const WRITE_UNANSWERED = "__write_unanswered__" as const;
+
+export async function assignLegacyOrder(orderId: string, branchId: string, reason: string, paths: string[] = []): Promise<AssignLegacyResult> {
+  if (!UUID.test(orderId) || !UUID.test(branchId)) return { ok: false, code: "invalid" };
+  if (!reason.trim()) return { ok: false, code: "reason_required" };
+
+  const run = await runWithDeadline(ASSIGN_DEADLINE_MS, async ({ signal, markWriteSent }): Promise<AssignLegacyResult | typeof WRITE_UNANSWERED> => {
+    try {
+      const supabase = await createClient();
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (!user) return { ok: false, code: isTransientAuthError(authError) ? "unavailable" : "not_authorized" };
+
+      const { data: role, error: roleError, status: roleStatus } = await supabase
+        .rpc("my_branch_access" as never, { p_branch_id: branchId } as never)
+        .abortSignal(signal);
+      if (roleError) return { ok: false, code: isAccessCheckUnavailable(roleError, roleStatus) ? "unavailable" : "not_authorized" };
+      if (!roleAtLeast(role as unknown as BranchRole | null, "supervisor")) return { ok: false, code: "not_authorized" };
+
+      // Idempotent: already assigned to this branch (e.g. an earlier attempt went through) → done,
+      // without a second write / audit entry.
+      const before = await readAssignment(supabase, orderId, branchId, signal);
+      if (before === "assigned_here") return { ok: true };
+      if (before === "gone") return { ok: false, code: "not_found" };
+      if (before === "assigned_elsewhere" && role !== "platform_owner") return { ok: false, code: "already_assigned" };
+
+      markWriteSent();
+      const { error, status: httpStatus } = await supabase
+        .rpc("assign_legacy_order_branch" as never, { p_order_id: orderId, p_branch_id: branchId, p_reason: reason.trim() } as never)
+        .abortSignal(signal);
+      if (!error) return { ok: true };
+      // Sent, but the answer was lost (network / server error): it may have been applied.
+      if (isTransientDbError(error, httpStatus)) return WRITE_UNANSWERED;
+
+      const [orderRes, branchRes] = await Promise.all([
+        supabase.from("product_orders").select("branch_id, listing_type, listing_id").eq("id", orderId).abortSignal(signal).maybeSingle(),
+        supabase.from("partner_branches" as never).select("listing_type, listing_id").eq("id", branchId).abortSignal(signal).maybeSingle(),
+      ]);
+      const order = orderRes.error ? undefined : (orderRes.data as { branch_id: string | null; listing_type: string; listing_id: string } | null);
+      const branch = branchRes.error ? undefined : (branchRes.data as { listing_type: string; listing_id: string } | null);
+      if (order === null) return { ok: false, code: "not_found" };
+      if (order && order.branch_id === branchId) return { ok: true }; // a concurrent attempt already did it
+      if (order && order.branch_id && role !== "platform_owner") return { ok: false, code: "already_assigned" };
+      if (order && branch && (order.listing_type !== branch.listing_type || order.listing_id !== branch.listing_id)) return { ok: false, code: "wrong_branch" };
+      return { ok: false, code: error.code === "42501" ? "not_authorized" : "failed" };
+    } catch {
+      // Unexpected failure: whether the write went out is tracked by markWriteSent — decided below.
+      return WRITE_UNANSWERED;
+    }
+  });
+
+  let result: AssignLegacyResult;
+  if (run.finished && run.value !== WRITE_UNANSWERED) {
+    result = run.value;
+  } else if (!run.writeSent) {
+    result = { ok: false, code: "unavailable" }; // deadline / failure before anything was written
+  } else {
+    // The write may or may not have been applied: read the real state before saying anything.
+    const now = await verifyAssignment(orderId, branchId);
+    result = now === "assigned_here" ? { ok: true } : now === "unassigned" ? { ok: false, code: "unavailable" } : now === "assigned_elsewhere" ? { ok: false, code: "already_assigned" } : { ok: false, code: "unconfirmed" };
+  }
+  if (result.ok) for (const p of paths) revalidatePath(p);
+  return result;
+}
+
+/**
+ * Where an assignment stands now — for the screen to settle an UNKNOWN outcome before it allows
+ * another attempt. "done" = assigned to that branch; "not_done" = still unassigned or assigned
+ * elsewhere (another attempt will be answered correctly by assignLegacyOrder); "unknown" = could not
+ * be read (stay blocked). Same RLS as everything else: the caller only sees what they may see.
+ */
+export async function getLegacyOrderAssignment(orderId: string, branchId: string): Promise<"done" | "not_done" | "unknown"> {
+  if (!UUID.test(orderId) || !UUID.test(branchId)) return "unknown";
   try {
-    if (!UUID.test(orderId) || !UUID.test(branchId)) return { ok: false, error: "Invalid request" };
-    if (!reason.trim()) return { ok: false, error: "A reason is required" };
-    await requireBranchAccess(branchId, "supervisor");
-    const supabase = await createClient();
-    const { error } = await supabase.rpc("assign_legacy_order_branch" as never, { p_order_id: orderId, p_branch_id: branchId, p_reason: reason.trim() } as never);
-    if (error) return { ok: false, error: error.message };
-    return done(paths);
-  } catch (e) {
-    return fail(e);
+    const state = await verifyAssignment(orderId, branchId);
+    return state === "assigned_here" ? "done" : state === "unassigned" || state === "assigned_elsewhere" ? "not_done" : "unknown";
+  } catch {
+    return "unknown";
   }
 }
 

@@ -1,6 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/request-user";
+import { AuthUnavailableError } from "@/lib/auth/unavailable-error";
+import { isAccessCheckUnavailable, type SupabaseLikeError } from "@/lib/utils/supabase-errors";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapBranchRow } from "@/lib/data/branches";
 import type { BranchRole, PartnerBranch } from "@/lib/branches/types";
@@ -11,7 +14,14 @@ import type { BranchRole, PartnerBranch } from "@/lib/branches/types";
  * function the RLS policies use) — never from anything the browser sends.
  * RLS + triggers enforce the same rules again on every query, so this layer
  * exists to fail early with a clear answer, not as the only barrier.
+ *
+ * A read that could not be answered (network, 5xx, busy, expired token) throws AuthUnavailableError —
+ * "could not verify, try again" — instead of looking like "no access / page not found". It grants
+ * nothing. Every other error still means "no", as before.
  */
+function assertAnswered(...reads: { error?: SupabaseLikeError | null; status?: number }[]): void {
+  if (reads.some((r) => isAccessCheckUnavailable(r.error, r.status))) throw new AuthUnavailableError();
+}
 
 // business_owner is read-only: below branch_staff, so it never passes a write check.
 const RANK: Record<BranchRole, number> = { business_owner: 0, branch_staff: 1, branch_manager: 2, supervisor: 3, platform_owner: 4 };
@@ -29,13 +39,16 @@ export interface BranchAccess {
 /** Branches the signed-in user may open, with their role in each. */
 export const getMyAccessibleBranches = cache(async function _getMyAccessibleBranches(): Promise<BranchAccess[]> {
   if (!isSupabaseConfigured()) return [];
+  // Request-scoped shared lookup (lib/supabase/request-user.ts): same check as
+  // before, without repeating the layout's/requireUser's identical Auth call.
+  // No user → no branches (fail closed); a lookup that failed → throws.
+  const auth = await getRequestAuth();
+  if (auth.status === "unavailable") throw new AuthUnavailableError();
+  if (auth.status === "signed_out") return [];
+  const { user } = auth;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
 
-  const [{ data: profile }, { data: supervised }, { data: memberships }, { data: ownedCs }, { data: ownedSv }] = await Promise.all([
+  const reads = await Promise.all([
     supabase.from("profiles").select("role").eq("id", user.id).single(),
     supabase.from("brand_supervisors" as never).select("listing_type, listing_id").eq("user_id", user.id).eq("is_active", true),
     supabase.from("branch_staff" as never).select("branch_id, role").eq("user_id", user.id).eq("is_active", true),
@@ -43,6 +56,8 @@ export const getMyAccessibleBranches = cache(async function _getMyAccessibleBran
     supabase.from("city_services").select("id").eq("owner_id", user.id),
     supabase.from("services").select("id").eq("owner_id", user.id),
   ]);
+  assertAnswered(...reads);
+  const [{ data: profile }, { data: supervised }, { data: memberships }, { data: ownedCs }, { data: ownedSv }] = reads;
 
   const isOwner = (profile as { role?: string } | null)?.role === "owner";
   let query = supabase.from("partner_branches" as never).select("*").order("sort_order");
@@ -60,15 +75,20 @@ export const getMyAccessibleBranches = cache(async function _getMyAccessibleBran
     ];
     query = query.or(ors.join(","));
   }
-  const { data: rows, error } = await query;
+  const { data: rows, error, status } = await query;
+  assertAnswered({ error, status });
   if (error || !rows) return [];
 
+  // One role check per branch — independent, so run together (was one after
+  // another). Same database answer per branch; same order (sort_order); a
+  // branch whose check returns null or is refused is left out (fail closed).
+  const branches = (rows as unknown as Parameters<typeof mapBranchRow>[0][]).map(mapBranchRow);
+  const roles = await Promise.all(branches.map((b) => getBranchRole(b.id)));
   const out: BranchAccess[] = [];
-  for (const row of rows as unknown as Parameters<typeof mapBranchRow>[0][]) {
-    const branch = mapBranchRow(row);
-    const role = await getBranchRole(branch.id);
+  branches.forEach((branch, i) => {
+    const role = roles[i];
     if (role) out.push({ branch, role, userId: user.id });
-  }
+  });
   return out;
 });
 
@@ -76,7 +96,8 @@ export const getMyAccessibleBranches = cache(async function _getMyAccessibleBran
 export const getBranchRole = cache(async function _getBranchRole(branchId: string): Promise<BranchRole | null> {
   if (!isSupabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(branchId)) return null;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("my_branch_access" as never, { p_branch_id: branchId } as never);
+  const { data, error, status } = await supabase.rpc("my_branch_access" as never, { p_branch_id: branchId } as never);
+  assertAnswered({ error, status });
   if (error || !data) return null;
   return data as unknown as BranchRole;
 });

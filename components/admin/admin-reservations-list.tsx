@@ -1,12 +1,13 @@
 "use client";
 import { formatTime } from "@/lib/i18n/format-date";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { Download, Eye, Loader2, Search } from "lucide-react";
 import { updateReservationStatus } from "@/lib/actions/reservations";
 import { formatTime12h } from "@/lib/utils/opening-hours";
+import { useBusinessNames } from "@/lib/hooks/use-business-names";
 import { ModalShell } from "@/components/shared/modal-shell";
 import type { AdminTableReservation } from "@/lib/data/reservations";
 import type { TableReservation } from "@/types";
@@ -51,11 +52,11 @@ function AdminReservationDetailModal({ reservation, onClose }: { reservation: Ad
   const ta = useTranslations("admin");
   const locale = useLocale();
   const guestsLabel = reservation.listingType === "service" ? t("viewers") : t("guests");
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     [t("reference"), reservation.reservationReference],
     [ta("bookingsColHotel"), reservation.businessName],
     [t("customerName"), reservation.customerName],
-    [t("phone"), reservation.customerPhone],
+    [t("phone"), <bdi key="phone" dir="ltr">{reservation.customerPhone}</bdi>],
     [t("reservationDate"), formatDate(reservation.reservationDate)],
     [t("reservationTime"), formatTime12h(reservation.reservationTime.slice(0, 5))],
     [guestsLabel, String(reservation.guestsCount)],
@@ -107,7 +108,8 @@ function exportCsv(reservations: AdminTableReservation[]) {
  * reused as-is — `assertCanManageListing` already allows `role='owner'`, so
  * no new action was needed for admin status changes.
  */
-export function AdminReservationsList({ reservations }: { reservations: AdminTableReservation[] }) {
+export function AdminReservationsList({ reservations: rows }: { reservations: AdminTableReservation[] }) {
+  const reservations = useBusinessNames(rows);
   const t = useTranslations("admin");
   const tb = useTranslations("businessDashboard");
   const router = useRouter();
@@ -232,7 +234,7 @@ export function AdminReservationsList({ reservations }: { reservations: AdminTab
                   </td>
                   <td className="px-4 py-3">
                     <p className="font-medium">{r.customerName}</p>
-                    <p className="text-xs text-ink/50 dark:text-sand/50">{r.customerPhone}</p>
+                    <p className="text-xs text-ink/50 dark:text-sand/50"><bdi dir="ltr">{r.customerPhone}</bdi></p>
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {formatDate(r.reservationDate)} · {formatTime12h(r.reservationTime.slice(0, 5))}

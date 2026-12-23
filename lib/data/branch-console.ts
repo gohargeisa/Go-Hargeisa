@@ -211,3 +211,66 @@ export function getPreviewBranchCatalog(branch: PartnerBranch, locale: Locale): 
     };
   });
 }
+
+/** An order of a business with branches that has no branch yet (placed before the business had branches). */
+export interface UnassignedOrderRow {
+  id: string;
+  listing_type: string;
+  listing_id: string;
+  order_reference: string;
+  customer_name: string;
+  fulfillment_city: string | null;
+  status: string;
+  created_at: string;
+}
+
+/** The businesses (listing_type + listing_id) the given branches belong to — the caller's central scope. */
+function listingsOf(branches: PartnerBranch[]): { types: string[]; ids: string[]; keys: Set<string> } {
+  const keys = new Set(branches.map((b) => `${b.listingType}:${b.listingId}`));
+  return { types: [...new Set(branches.map((b) => b.listingType))], ids: [...new Set(branches.map((b) => b.listingId))], keys };
+}
+
+/**
+ * Unassigned orders of the businesses the caller manages centrally (platform owner / central
+ * supervisor — `central` must already be limited to those branches). RLS is the real barrier
+ * ("Branch isolation: read orders": unassigned orders are readable by the platform owner and the
+ * business's supervisor only); the query is additionally scoped to the caller's businesses by
+ * listing_type AND listing_id, so another business's orders can never be listed here.
+ *
+ * `error: true` = the read failed — the page must NOT say "No unassigned orders" then.
+ * `total` = the EXACT number of unassigned orders (same filter as the nav badge, countUnassignedOrders),
+ * read in the SAME query as the list; `rows` holds at most `limit` of them, newest first.
+ */
+export async function getUnassignedOrders(central: PartnerBranch[], limit = 500): Promise<{ rows: UnassignedOrderRow[]; total: number; error: boolean }> {
+  if (central.length === 0) return { rows: [], total: 0, error: false };
+  const { types, ids, keys } = listingsOf(central);
+  const supabase = await createClient();
+  const { data, error, count } = await supabase
+    .from("product_orders")
+    .select("id, listing_type, listing_id, order_reference, customer_name, fulfillment_city, status, created_at", { count: "exact" })
+    .is("branch_id" as never, null)
+    .in("listing_type", types)
+    .in("listing_id", ids)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return { rows: [], total: 0, error: true };
+  const rows = ((data ?? []) as unknown as UnassignedOrderRow[]).filter((o) => keys.has(`${o.listing_type}:${o.listing_id}`));
+  // Never show fewer than what is listed (count is null if the server did not send it).
+  return { rows, total: Math.max(count ?? rows.length, rows.length), error: false };
+}
+
+/** How many unassigned orders the caller's businesses have (`null` if it could not be counted). */
+export async function countUnassignedOrders(central: PartnerBranch[]): Promise<number | null> {
+  if (central.length === 0) return 0;
+  const { types, ids } = listingsOf(central);
+  // types × ids could pair a type with another type's id; ids are UUIDs unique across tables in
+  // practice, and RLS limits the rows to what the caller may read anyway — the list view filters exactly.
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("product_orders")
+    .select("id", { count: "exact", head: true })
+    .is("branch_id" as never, null)
+    .in("listing_type", types)
+    .in("listing_id", ids);
+  return error ? null : count ?? 0;
+}

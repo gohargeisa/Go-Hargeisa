@@ -1,7 +1,8 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import type { User } from "@supabase/supabase-js";
 import { getPublicSupabaseAnonKey } from "@/lib/supabase/is-configured";
+import { toAuthResult, type AuthResult } from "@/lib/auth/auth-result";
+import { withTimeout } from "@/lib/utils/with-timeout";
 
 /**
  * Refreshes the Supabase auth session and writes any updated cookies onto
@@ -12,7 +13,7 @@ import { getPublicSupabaseAnonKey } from "@/lib/supabase/is-configured";
  * refreshed session cookies were silently discarded. This version mutates a
  * response passed in by the caller so both concerns share one response.
  *
- * Also returns the resolved user (and the client used to fetch it) so
+ * Also returns the auth result (and the client used to fetch it) so
  * middleware.ts can gate /dashboard and /admin here — see the comment above
  * that route-protection block for why it can't be left to page-level
  * `redirect()` calls alone.
@@ -23,28 +24,30 @@ import { getPublicSupabaseAnonKey } from "@/lib/supabase/is-configured";
 // path, an oversized/malformed cookie on one particular request) previously
 // meant the whole middleware invocation hung with it, all the way to
 // Vercel's hard 300s edge-function ceiling — a site-wide 504
-// (MIDDLEWARE_INVOCATION_TIMEOUT) instead of a graceful "treat as logged
-// out" fallback. Live evidence: repeated `Task timed out after 300 seconds`
-// errors on this exact call.
+// (MIDDLEWARE_INVOCATION_TIMEOUT). Live evidence: repeated `Task timed out
+// after 300 seconds` errors on this exact call.
+//
+// Running out of time (or a network / 5xx error) means "unavailable", NOT
+// "signed out": reporting it as signed out sent people with a valid session
+// to the sign-in page whenever Supabase Auth was slow (2026-12-21).
 const AUTH_TIMEOUT_MS = 5000;
 
-async function getUserWithTimeout(
-  supabase: ReturnType<typeof createServerClient>
-): Promise<User | null> {
-  const timeout = new Promise<null>((resolve) => {
-    setTimeout(() => resolve(null), AUTH_TIMEOUT_MS);
-  });
+async function getAuthWithTimeout(supabase: ReturnType<typeof createServerClient>): Promise<AuthResult> {
   try {
-    return await Promise.race([supabase.auth.getUser().then((r) => r.data.user), timeout]);
+    return await withTimeout(
+      supabase.auth.getUser().then(({ data, error }) => toAuthResult(data.user, error)),
+      AUTH_TIMEOUT_MS,
+      { status: "unavailable" } as const
+    );
   } catch {
-    return null;
+    return { status: "unavailable" };
   }
 }
 
 export async function refreshSupabaseSession(
   request: NextRequest,
   response: NextResponse
-): Promise<{ user: User | null; supabase: ReturnType<typeof createServerClient> }> {
+): Promise<{ auth: AuthResult; supabase: ReturnType<typeof createServerClient> }> {
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     getPublicSupabaseAnonKey(),
@@ -67,7 +70,7 @@ export async function refreshSupabaseSession(
   // `set`/`remove` callbacks above, which now write onto `response` directly.
   // A timeout here still skips the refresh for this one request (safe — it
   // just retries next request) instead of hanging the whole site.
-  const user = await getUserWithTimeout(supabase);
+  const auth = await getAuthWithTimeout(supabase);
 
-  return { user, supabase };
+  return { auth, supabase };
 }

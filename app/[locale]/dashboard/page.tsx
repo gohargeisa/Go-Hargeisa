@@ -9,11 +9,12 @@ import { getFavoritesForUser } from "@/lib/data/favorites";
 import { getSavedTripsForUser } from "@/lib/data/saved-trips";
 import { getReviewsForUser } from "@/lib/data/reviews";
 import { getMyBookings, getMyAppointments, getOwnedListings, getMyRecentMessages } from "@/lib/data/business";
-import { getUserNotifications, getUnreadNotificationCount } from "@/lib/actions/notifications";
+import { getNotificationSnapshot } from "@/lib/actions/notifications";
 import { getMyPurchaseRequests } from "@/lib/data/purchase-requests";
 import { getMyEventRequests } from "@/lib/data/event-requests";
 import { getMyProductOrders } from "@/lib/data/product-orders";
 import { getMyTableReservations } from "@/lib/data/reservations";
+import { loaded } from "@/lib/data/load-result";
 import { DashboardTabs } from "@/components/dashboard/dashboard-tabs";
 import { SupportCard } from "@/components/business/support-card";
 import { getMyLoyaltyMemberships } from "@/lib/data/loyalty";
@@ -34,6 +35,8 @@ export default async function DashboardPage({
   const t = await getTranslations({ locale, namespace: "dashboard" });
 
   let profile: Database["public"]["Tables"]["profiles"]["Row"] | null = null;
+  // "No profile row" (PGRST116) is an answer — the fields really are empty. Any other error is not.
+  let profileLoaded = true;
 
   if (user && isSupabaseConfigured()) {
     const supabase = await createClient();
@@ -44,21 +47,22 @@ export default async function DashboardPage({
       .eq("id", user.id)
       .single();
 
+    profileLoaded = !error || error.code === "PGRST116";
     profile =
       error || !data
         ? null
         : (data as unknown as Database["public"]["Tables"]["profiles"]["Row"]);
   }
 
-  const [favorites, trips, reviews, bookings, appointments, notifications, unreadNotifications, ownedListings, purchaseRequests, eventRequests, productOrders, tableReservations, loyaltyMemberships] = user
+  const [favorites, trips, reviews, bookings, appointments, notificationSnapshot, ownedListings, purchaseRequests, eventRequests, productOrders, tableReservations, loyaltyMemberships] = user
     ? await Promise.all([
         getFavoritesForUser(user.id),
         getSavedTripsForUser(user.id),
         getReviewsForUser(user.id),
         getMyBookings(),
         getMyAppointments(),
-        getUserNotifications(20),
-        getUnreadNotificationCount(),
+        // null = could not load: the tab says so instead of showing an empty list
+        getNotificationSnapshot(20).catch(() => null),
         getOwnedListings(user.id),
         getMyPurchaseRequests(),
         getMyEventRequests(),
@@ -66,7 +70,7 @@ export default async function DashboardPage({
         getMyTableReservations(),
         getMyLoyaltyMemberships(),
       ])
-    : [[], [], [], [], [], [], 0, [], [], [], [], [], []];
+    : [[], [], [], [], [], null, [], [], [], loaded([]), loaded([]), []];
 
   // Only fetch messages once we know whether there's anything to fetch them
   // for — an unconditional getMyRecentMessages() would otherwise still run
@@ -155,8 +159,10 @@ export default async function DashboardPage({
         bookings={bookings}
         appointments={appointments}
         reviews={reviews}
-        notifications={notifications}
-        unreadNotifications={unreadNotifications}
+        notifications={notificationSnapshot?.items ?? []}
+        unreadNotifications={notificationSnapshot?.unread ?? 0}
+        notificationsFailed={!notificationSnapshot}
+        profileLoaded={profileLoaded}
         userName={userName}
         avatarUrl={avatarUrl}
         phone={phone}

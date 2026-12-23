@@ -4,11 +4,13 @@ import type { Locale } from "@/lib/i18n/config";
 import type { OrderableListingType, ProductOrder } from "@/types";
 import { resolveCentralPage } from "@/lib/branches/central-page";
 import { getOrdersForBranches } from "@/lib/data/branch-console";
-import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
+import { branchConsolePlural, branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import { formatNumber } from "@/lib/i18n/format-number";
 import { branchName, type PartnerBranch } from "@/lib/branches/types";
 import { CentralNav } from "@/components/branches/central-nav";
 import { ProductOrdersTable } from "@/components/business/product-orders-table";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "All orders", robots: { index: false, follow: false } };
@@ -31,7 +33,10 @@ export default async function CentralOrdersPage({
 }) {
   const m = (k: Parameters<typeof branchConsoleText>[0], v?: Record<string, string | number>) => branchConsoleText(k, locale, v);
   const path = `/${locale}/branches/orders`;
-  const { scope, preview, query } = await resolveCentralPage(locale, path, searchParams.as);
+  const central = await resolveCentralPage(locale, path, searchParams.as);
+  if (central === "unavailable") return <InlineAuthUnavailable locale={locale} />;
+  if (!central) return <InlineNotFound locale={locale} />;
+  const { scope, preview, query } = central;
   const nameOf = (b: PartnerBranch) => branchName({ name: b.name, nameAr: b.nameAr, nameSo: b.nameSo, label: b.cityLabel }, locale);
 
   // Only branches in the caller's own scope can ever be queried.
@@ -99,7 +104,7 @@ export default async function CentralOrdersPage({
       </form>
 
       <p className="mt-3 text-xs text-ink/55 dark:text-sand/55">{m("ordersRulesNote")}</p>
-      <p className="mt-4 text-sm font-semibold" data-testid="orders-count">{m("ordersShown", { count: formatNumber(orders.length, locale) })}</p>
+      <p className="mt-4 text-sm font-semibold" data-testid="orders-count">{branchConsolePlural("ordersShown", locale, orders.length, formatNumber(orders.length, locale))}</p>
 
       {orders.length === 0 ? (
         <p className="mt-4 text-sm text-ink/55 dark:text-sand/55">{m("noOrdersFilter")}</p>

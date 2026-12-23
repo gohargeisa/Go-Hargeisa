@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listingKey } from "@/lib/utils/listing-key";
 import { requireBusinessAccess } from "@/lib/supabase/guards";
+import { DataUnavailableError } from "@/lib/auth/unavailable-error";
+import { isAccessCheckUnavailable, type SupabaseLikeError } from "@/lib/utils/supabase-errors";
 import { mapReview, mapBusinessOffer } from "./mappers";
 import { getPublicDisplayNames } from "./profile-names";
 import type { Locale } from "@/lib/i18n/config";
@@ -185,10 +187,20 @@ const OWNER_ACCESS: ListingAccess = { accessKind: "owner" };
  * published), so this scopes with an explicit .eq("owner_id", userId)
  * rather than relying on RLS to do the filtering.
  */
-async function _getOwnedListings(userId: string): Promise<OwnedListing[]> {
+/** Listings that loaded, and whether any table could not be read at all right now (network / server). */
+interface ListingsRead {
+  listings: OwnedListing[];
+  unavailable: boolean;
+}
+
+function anyUnavailable(results: { data: unknown }[]): boolean {
+  return (results as { error?: SupabaseLikeError | null; status?: number }[]).some((r) => isAccessCheckUnavailable(r.error, r.status));
+}
+
+const readOwnedListings = cache(async function _readOwnedListings(userId: string): Promise<ListingsRead> {
   const supabase = await createClient();
 
-  const [{ data: hotels }, { data: restaurants }, { data: cafes }, { data: services }, { data: cityServices }] = await Promise.all([
+  const results = await Promise.all([
     supabase.from("hotels").select("*").eq("owner_id", userId),
     supabase.from("restaurants").select("*").eq("owner_id", userId),
     supabase.from("cafes").select("*").eq("owner_id", userId),
@@ -198,6 +210,7 @@ async function _getOwnedListings(userId: string): Promise<OwnedListing[]> {
       .select("*, categories(supports_products, supports_appointments, supports_purchase_requests, supports_event_requests, slug)")
       .eq("owner_id", userId),
   ]);
+  const [{ data: hotels }, { data: restaurants }, { data: cafes }, { data: services }, { data: cityServices }] = results;
 
   const out: OwnedListing[] = [];
   for (const h of hotels ?? []) out.push(hotelRowToListing(h, OWNER_ACCESS));
@@ -206,8 +219,8 @@ async function _getOwnedListings(userId: string): Promise<OwnedListing[]> {
   for (const s of (services ?? []) as unknown as ServiceQueryRow[]) out.push(serviceRowToListing(s, OWNER_ACCESS));
   for (const cs of (cityServices ?? []) as unknown as CityServiceQueryRow[]) out.push(cityServiceRowToListing(cs, OWNER_ACCESS));
 
-  return out;
-}
+  return { listings: out, unavailable: anyUnavailable(results) };
+});
 
 /**
  * Every listing a Team Member has been explicitly granted access to (via an
@@ -217,16 +230,16 @@ async function _getOwnedListings(userId: string): Promise<OwnedListing[]> {
  * table) so a team member's access is bounded to exactly what was granted,
  * mirroring the same owner_id-scoping discipline _getOwnedListings uses.
  */
-async function _getGrantedListings(userId: string): Promise<OwnedListing[]> {
+async function _getGrantedListings(userId: string): Promise<ListingsRead> {
   const supabase = await createClient();
 
-  const { data: rawGrants } = await supabase
+  const { data: rawGrants, error: grantsError, status: grantsStatus } = await supabase
     .from("business_access_grants")
     .select("listing_type, listing_id, permissions")
     .eq("user_id", userId)
     .eq("is_active", true);
   const grants = (rawGrants ?? []) as { listing_type: BusinessListingType; listing_id: string; permissions: BusinessPermissions }[];
-  if (grants.length === 0) return [];
+  if (grants.length === 0) return { listings: [], unavailable: isAccessCheckUnavailable(grantsError, grantsStatus) };
 
   const idsByType: Record<BusinessListingType, string[]> = { hotel: [], restaurant: [], cafe: [], service: [], city_service: [] };
   const permsByKey = new Map<string, BusinessPermissions>();
@@ -238,7 +251,7 @@ async function _getGrantedListings(userId: string): Promise<OwnedListing[]> {
     return { accessKind: "granted", permissions: permsByKey.get(`${listingType}:${id}`) ?? {} };
   }
 
-  const [{ data: hotels }, { data: restaurants }, { data: cafes }, { data: services }, { data: cityServices }] = await Promise.all([
+  const results = await Promise.all([
     idsByType.hotel.length ? supabase.from("hotels").select("*").in("id", idsByType.hotel) : Promise.resolve({ data: [] as HotelQueryRow[] }),
     idsByType.restaurant.length ? supabase.from("restaurants").select("*").in("id", idsByType.restaurant) : Promise.resolve({ data: [] as RestaurantQueryRow[] }),
     idsByType.cafe.length ? supabase.from("cafes").select("*").in("id", idsByType.cafe) : Promise.resolve({ data: [] as CafeQueryRow[] }),
@@ -249,6 +262,7 @@ async function _getGrantedListings(userId: string): Promise<OwnedListing[]> {
       ? supabase.from("city_services").select("*, categories(supports_products, supports_appointments, supports_purchase_requests, supports_event_requests, slug)").in("id", idsByType.city_service)
       : Promise.resolve({ data: [] as CityServiceQueryRow[] }),
   ]);
+  const [{ data: hotels }, { data: restaurants }, { data: cafes }, { data: services }, { data: cityServices }] = results;
 
   const out: OwnedListing[] = [];
   for (const h of hotels ?? []) out.push(hotelRowToListing(h, accessFor("hotel", h.id)));
@@ -257,7 +271,7 @@ async function _getGrantedListings(userId: string): Promise<OwnedListing[]> {
   for (const s of (services ?? []) as unknown as ServiceQueryRow[]) out.push(serviceRowToListing(s, accessFor("service", s.id)));
   for (const cs of (cityServices ?? []) as unknown as CityServiceQueryRow[]) out.push(cityServiceRowToListing(cs, accessFor("city_service", cs.id)));
 
-  return out;
+  return { listings: out, unavailable: anyUnavailable(results) };
 }
 
 /** Everything a user can reach on the /business dashboard: what they own
@@ -265,14 +279,21 @@ async function _getGrantedListings(userId: string): Promise<OwnedListing[]> {
  * member (scoped access). Used by the business switcher and layout so
  * both Business Partners and Team Members see the same kind of "My
  * Businesses" list, each entry carrying enough info (accessKind,
- * permissions) for the UI to know what to show. */
+ * permissions) for the UI to know what to show.
+ *
+ * Throws DataUnavailableError when any of it could not be read: a missing entry here would read as
+ * "no business is linked to your account", or silently open a DIFFERENT business than the one the
+ * person selected. */
 export const getAccessibleListings = cache(async function _getAccessibleListings(userId: string): Promise<OwnedListing[]> {
-  const [owned, granted] = await Promise.all([getOwnedListings(userId), _getGrantedListings(userId)]);
-  return [...owned, ...granted];
+  const [owned, granted] = await Promise.all([readOwnedListings(userId), _getGrantedListings(userId)]);
+  if (owned.unavailable || granted.unavailable) throw new DataUnavailableError("the businesses of this account");
+  return [...owned.listings, ...granted.listings];
 });
 
 /** Cached per-request: the /business layout and every sub-page independently need this — dedupes the 3 owner_id lookups to one. */
-export const getOwnedListings = cache(_getOwnedListings);
+export const getOwnedListings = cache(async function _getOwnedListings(userId: string): Promise<OwnedListing[]> {
+  return (await readOwnedListings(userId)).listings;
+});
 
 /** Which of a business_owner's (possibly several — e.g. a café and a
  * separate shop listing under one login) listings the dashboard

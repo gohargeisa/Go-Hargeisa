@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useNativeSplashGate } from "@/components/shared/native-splash-gate";
 import { initAndroidBackButton } from "@/lib/mobile/android-back";
+import { deepLinkPath } from "@/lib/mobile/deep-link";
 
 /**
  * Wires up native-shell behavior when this same web app is running inside
@@ -70,14 +71,9 @@ export function CapacitorBootstrap() {
       // — routing it through Next's client router keeps the SPA state
       // (and is instant, no reload) rather than a full page load.
       const urlOpenListener = await App.addListener("appUrlOpen", ({ url }) => {
-        try {
-          const target = new URL(url);
-          if (target.hostname === "gohargeisa.com" || target.hostname.endsWith(".gohargeisa.com")) {
-            router.push(target.pathname + target.search);
-          }
-        } catch {
-          // Malformed URL from an external caller — ignore rather than crash.
-        }
+        // Links come from outside the app: anything but a plain page of this site is ignored.
+        const path = deepLinkPath(url);
+        if (path) router.push(path);
       });
       cleanups.push(() => void urlOpenListener.remove());
 

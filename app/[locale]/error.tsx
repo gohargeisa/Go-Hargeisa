@@ -1,14 +1,33 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { RefreshCcw, TriangleAlert } from "lucide-react";
 import { AnimatedBackground } from "@/components/shared/animated-background";
 import { PrimaryButton } from "@/components/shared/buttons";
+import { AUTH_UNAVAILABLE_DIGEST, DATA_UNAVAILABLE_DIGEST } from "@/lib/auth/unavailable-error";
 
 export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const t = useTranslations("errors");
   const locale = useLocale();
+  const router = useRouter();
+  const [retrying, startRetry] = useTransition();
+  // Set by lib/auth/unavailable-error.ts: a temporary "could not check / could not load", not a crash.
+  const text =
+    error.digest === AUTH_UNAVAILABLE_DIGEST
+      ? { title: t("authUnavailableTitle"), description: t("authUnavailableDescription") }
+      : error.digest === DATA_UNAVAILABLE_DIGEST
+        ? { title: t("dataUnavailableTitle"), description: t("loadFailedDescription") }
+        : { title: t("title"), description: t("description") };
+
+  // reset() alone re-renders the SAME failed server result; refresh() asks the server again first.
+  function retry() {
+    startRetry(() => {
+      router.refresh();
+      reset();
+    });
+  }
 
   useEffect(() => {
     // Log error only in development
@@ -27,12 +46,12 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
             <TriangleAlert size={32} aria-hidden="true" />
           </span>
 
-          <h1 className="mt-6 font-display text-3xl font-semibold sm:text-4xl">{t("title")}</h1>
-          <p className="mt-3 max-w-sm text-ink/60 dark:text-sand/60">{t("description")}</p>
+          <h1 className="mt-6 font-display text-3xl font-semibold sm:text-4xl">{text.title}</h1>
+          <p className="mt-3 max-w-sm text-ink/60 dark:text-sand/60">{text.description}</p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-            <PrimaryButton onClick={reset} size="lg">
-              <RefreshCcw size={15} aria-hidden="true" /> {t("tryAgain")}
+            <PrimaryButton onClick={retry} disabled={retrying} size="lg">
+              <RefreshCcw size={15} className={retrying ? "animate-spin" : undefined} aria-hidden="true" /> {t("tryAgain")}
             </PrimaryButton>
           </div>
 

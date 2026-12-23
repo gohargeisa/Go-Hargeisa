@@ -1,6 +1,5 @@
 import type { Database } from "@/types/database";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireListingsAccess } from "@/lib/supabase/guards";
@@ -14,6 +13,7 @@ import { DepartmentsManager, type DepartmentManagerRow } from "@/components/busi
 import { DoctorsManager, type DoctorManagerRow } from "@/components/business/doctors-manager";
 import { mapProduct, mapDepartment, mapDoctor } from "@/lib/data/mappers";
 import type { OpeningHoursGroup } from "@/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 export const metadata: Metadata = { title: "Edit City Service — Admin" };
 
@@ -28,7 +28,7 @@ export default async function EditCityServicePage({
   const supabase = await createClient();
   const { data, error } = await supabase.from("city_services").select("*").eq("id", id).single();
 
-  if (error || !data) notFound();
+  if (error || !data) return <InlineNotFound locale={locale} />;
 
   const service = data as unknown as Database["public"]["Tables"]["city_services"]["Row"];
 
@@ -37,7 +37,7 @@ export default async function EditCityServicePage({
   // can't view another owner's listing details in the form (same as
   // app/[locale]/admin/hotels/[id]/edit/page.tsx).
   if (access?.role === "business_owner" && service.owner_id !== access.userId) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const categories = await getCityServiceCategories();

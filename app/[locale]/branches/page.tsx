@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
 import { Building2 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { requireUser } from "@/lib/supabase/guards";
@@ -13,6 +12,10 @@ import { branchConsoleText } from "@/lib/i18n/branch-console-messages";
 import { formatNumber } from "@/lib/i18n/format-number";
 import { formatCurrency } from "@/lib/i18n/format-currency";
 import { branchCity, branchName, type BranchRole, type PartnerBranch } from "@/lib/branches/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
+import { AUTH_UNAVAILABLE, unlessUnavailable } from "@/lib/auth/unavailable-error";
+import { BranchAutoRedirect } from "@/components/branches/branch-auto-redirect";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Branch management", robots: { index: false, follow: false } };
@@ -39,16 +42,25 @@ export default async function BranchesPage({ params: { locale }, searchParams }:
       .map((x) => ({ ...x, report: buildBranchReport(x.branch.id, [], Date.now(), [], range) }));
   } else {
     const user = await requireUser(locale, path);
-    if (!user) notFound();
-    const access = await getMyAccessibleBranches();
-    if (access.length === 0) notFound();
-    if (access.length === 1 && !roleAtLeast(access[0].role, "supervisor")) redirect(`/${locale}/branches/${access[0].branch.id}`);
-    const returns = await getReturnsForBranches(access.map((a) => a.branch.id));
-    items = await Promise.all(
-      access.map(async (a) => ({ branch: a.branch, role: a.role, report: buildBranchReport(a.branch.id, await getBranchOrders(a.branch.id), Date.now(), returns, range) }))
-    );
+    if (!user) return <InlineNotFound locale={locale} />;
+    const access = await unlessUnavailable(getMyAccessibleBranches());
+    if (access === AUTH_UNAVAILABLE) return <InlineAuthUnavailable locale={locale} />;
+    if (access.length === 0) return <InlineNotFound locale={locale} />;
+    // Single branch, below supervisor: open their own branch. Client-side replace after
+    // hydration, not redirect() — a streamed redirect() here causes React #310 on full
+    // page loads (see BranchAutoRedirect). Target still decided here, from the database.
+    if (access.length === 1 && !roleAtLeast(access[0].role, "supervisor")) {
+      return <BranchAutoRedirect href={`/${locale}/branches/${access[0].branch.id}`} message={m("openingBranch")} linkLabel={m("openBranchLink")} />;
+    }
+    // Returns and the per-branch orders are independent reads — fetched together
+    // (returns used to wait for its own round trip first). Same queries, same RLS.
+    const [returns, ordersByBranch] = await Promise.all([
+      getReturnsForBranches(access.map((a) => a.branch.id)),
+      Promise.all(access.map((a) => getBranchOrders(a.branch.id))),
+    ]);
+    items = access.map((a, i) => ({ branch: a.branch, role: a.role, report: buildBranchReport(a.branch.id, ordersByBranch[i], Date.now(), returns, range) }));
   }
-  if (items.length === 0) notFound();
+  if (items.length === 0) return <InlineNotFound locale={locale} />;
   const q = previewAs ? `?as=${previewAs}` : "";
   const isCentral = items.some((x) => roleAtLeast(x.role, "supervisor"));
   const nameOf = (b: PartnerBranch) => branchName({ name: b.name, nameAr: b.nameAr, nameSo: b.nameSo, label: b.cityLabel }, locale);

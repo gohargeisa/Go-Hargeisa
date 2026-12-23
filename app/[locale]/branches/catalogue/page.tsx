@@ -9,6 +9,8 @@ import { CentralNav } from "@/components/branches/central-nav";
 import { ShadeEditor, type ShadeEditorProduct } from "@/components/branches/shade-editor";
 import { ProductsManager, type ProductManagerRow, type ProductManagerVariant } from "@/components/business/products-manager";
 import { AddonGroupsManager, type AddonGroupManagerRow } from "@/components/business/addon-groups-manager";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Shared catalogue", robots: { index: false, follow: false } };
@@ -25,7 +27,10 @@ export const metadata: Metadata = { title: "Shared catalogue", robots: { index: 
 export default async function CentralCataloguePage({ params: { locale }, searchParams }: { params: { locale: Locale }; searchParams: { as?: string } }) {
   const m = (k: Parameters<typeof branchConsoleText>[0]) => branchConsoleText(k, locale);
   const path = `/${locale}/branches/catalogue`;
-  const { scope, preview, query } = await resolveCentralPage(locale, path, searchParams.as);
+  const central = await resolveCentralPage(locale, path, searchParams.as);
+  if (central === "unavailable") return <InlineAuthUnavailable locale={locale} />;
+  if (!central) return <InlineNotFound locale={locale} />;
+  const { scope, preview, query } = central;
 
   const sections: { listingType: OrderableListingType; listingId: string; rows: ProductManagerRow[]; variantsByProduct: Record<string, ProductManagerVariant[]>; addonGroups: AddonGroupManagerRow[] }[] = [];
   if (preview) {

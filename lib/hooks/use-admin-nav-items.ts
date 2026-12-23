@@ -6,7 +6,7 @@ import {
   Inbox, LayoutGrid, Building2, Users, Star, Flag, BarChart3, Settings,
   Hotel, UtensilsCrossed, Coffee, Landmark, CalendarDays, Newspaper,
   CalendarCheck, Handshake, Megaphone, Tag, Bell, Stethoscope, ShoppingBag,
-  ShieldCheck, Percent, Sparkles, PackageSearch, BookOpenCheck,
+  ShieldCheck, Percent, Sparkles, PackageSearch, BookOpenCheck, Mail,
 } from "lucide-react";
 import type { SidebarNavItem } from "@/components/shared/sidebar-nav";
 import type { Locale } from "@/lib/i18n/config";
@@ -61,6 +61,7 @@ export function useAdminNavItems(locale: Locale): { primaryItems: SidebarNavItem
     { key: "partners", label: t("partnersNav"), icon: Handshake, href: `/${locale}/admin/partners`, isActive: isActive("/admin/partners") },
     { key: "announcements", label: t("announcementsNav"), icon: Megaphone, href: `/${locale}/admin/announcements`, isActive: isActive("/admin/announcements") },
     { key: "offers", label: t("offersNav"), icon: Tag, href: `/${locale}/admin/offers`, isActive: isActive("/admin/offers") },
+    { key: "messages", label: t("contactMessagesNav"), icon: Mail, href: `/${locale}/admin/messages`, isActive: isActive("/admin/messages") },
     { key: "notifications", label: t("notificationsNav"), icon: Bell, href: `/${locale}/admin/notifications`, isActive: isActive("/admin/notifications") },
   ];
 

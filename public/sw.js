@@ -1,8 +1,8 @@
 // Go Hargeisa service worker — intelligent offline caching (not a fully
 // offline app). Four cache buckets, replacing the single network-first
 // "visit-hargeisa-v2" cache this file used to have:
-//   - gh-shell-v1:   install-time precache, last-resort fallback only
-//   - gh-content-v4: navigations + Next.js RSC differential fetches — Network-First, cache is a fallback only
+//   - gh-shell-v2:   install-time precache, last-resort fallback only
+//   - gh-content-v5: navigations + Next.js RSC differential fetches — Network-First, cache is a fallback only
 //   - gh-images-v1:  /_next/image + <img>/<Image> requests — Cache-First + background revalidate
 //   - gh-static-v2:  /_next/static/* hashed build assets — Cache-First
 //
@@ -47,12 +47,21 @@
 // button still doesn't work after this ships and the visitor's cache is
 // cleared, the cause is something else and this bump should be treated as
 // ruled out, not re-tried.
+//
+// gh-content bumped v4->v5 and gh-shell v1->v2 (2026-12): /branches and
+// /rewards were missing from the exclusion list below, so branch orders
+// (customer names, phones) and loyalty cards could sit in gh-content-v4 and be
+// shown offline to whoever used the device next. The bump deletes them on
+// `activate`. The shell copy of /en was fetched with the visitor's session and
+// carried their name in its header; it is now always the signed-out page.
 
-const SHELL_CACHE = "gh-shell-v1";
-const CONTENT_CACHE = "gh-content-v4";
+const SHELL_CACHE = "gh-shell-v2";
+const CONTENT_CACHE = "gh-content-v5";
 const IMAGES_CACHE = "gh-images-v1";
 const STATIC_CACHE = "gh-static-v2";
 const ALL_CACHES = [SHELL_CACHE, CONTENT_CACHE, IMAGES_CACHE, STATIC_CACHE];
+// Names this app has ever used: only these may be deleted, never another cache on this origin.
+const OWN_CACHE_RE = /^(gh-(shell|content|images|static)-v\d+|visit-hargeisa-v\d+)$/;
 
 const OFFLINE_URLS = ["/en", "/manifest.json"];
 const CACHED_AT_HEADER = "x-gh-cached-at";
@@ -62,32 +71,58 @@ const CACHED_AT_HEADER = "x-gh-cached-at";
 // here so a shared device can never be served another signed-in user's
 // cached page body. Locale prefix (/en, /ar, /so) is stripped before
 // testing so this matches /en/dashboard, /so/admin/x, /ar/business, etc.
-const EXCLUDED_PATH_RE = /^\/(dashboard|admin|business|auth)(\/|$)/;
+// Every private section must be listed here (scratch test: each app route that
+// asks who is signed in is checked against this list).
+const EXCLUDED_PATH_RE = /^\/(dashboard|admin|business|branches|rewards|auth)(\/|$)/;
 const API_PATH_RE = /^\/api\//;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(OFFLINE_URLS)).catch(() => {})
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(OFFLINE_URLS.map(anonymousRequest))).catch(() => {})
   );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => !ALL_CACHES.includes(k)).map((k) => caches.delete(k)))
-    )
+    caches.keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => OWN_CACHE_RE.test(k) && !ALL_CACHES.includes(k)).map((k) => caches.delete(k)))
+      )
+      // Take over open pages only once the old copies are gone.
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
+
+/** The shell is shared by everyone who uses this device: fetched without the session. */
+function anonymousRequest(url) {
+  return new Request(url, { credentials: "omit" });
+}
 
 function localeStrippedPathname(pathname) {
   return pathname.replace(/^\/[a-z]{2}(?=\/|$)/, "");
 }
 
+/** Compared the way the server reads the path: decoded, lower case, single slashes. */
+function normalizedPathname(pathname) {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // malformed escape: compare as it is
+  }
+  return path.toLowerCase().replace(/[\\/]+/g, "/");
+}
+
 function isExcludedPath(pathname) {
-  if (API_PATH_RE.test(pathname)) return true;
-  return EXCLUDED_PATH_RE.test(localeStrippedPathname(pathname));
+  const path = normalizedPathname(pathname);
+  if (API_PATH_RE.test(path)) return true;
+  return EXCLUDED_PATH_RE.test(localeStrippedPathname(path));
+}
+
+/** A public link that was redirected into a private section: the answer is private. */
+function endedOnPrivatePath(response) {
+  return !!response.url && isExcludedPath(new URL(response.url).pathname);
 }
 
 function isImageRequest(request, url) {
@@ -136,7 +171,7 @@ function networkFirst(request, cacheName) {
   return caches.open(cacheName).then((cache) =>
     fetch(request)
       .then((response) => {
-        if (!response || !response.ok) return response;
+        if (!response || !response.ok || endedOnPrivatePath(response)) return response;
         const stamped = withCachedAtHeader(response.clone());
         return cache.match(request).then((previouslyCached) => {
           notifyClientsIfChanged(request.url, previouslyCached, stamped);
@@ -206,7 +241,7 @@ self.addEventListener("sync", (event) => {
     caches.open(SHELL_CACHE).then((cache) =>
       Promise.all(
         OFFLINE_URLS.map((url) =>
-          fetch(url)
+          fetch(anonymousRequest(url))
             .then((response) => {
               if (response && response.ok) cache.put(url, withCachedAtHeader(response.clone()));
             })

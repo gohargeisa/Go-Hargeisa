@@ -27,6 +27,8 @@ import type { PartnerTheme } from "@/lib/config/partner-themes";
 import type { Locale } from "@/lib/i18n/config";
 import type { AddToCartBusiness } from "@/lib/cart/cart-context";
 import type { CityService, Product, ProductGender } from "@/types";
+import { PartnerContactDialog } from "@/components/partners/partner-contact-dialog";
+import { legacyListingToProfile, publicPartnerContact, type PartnerContactProfile } from "@/lib/partners/contact-profile";
 
 const WISHLIST_STORAGE_KEY = "flormar-preview-wishlist";
 
@@ -119,6 +121,7 @@ export function FlormarStorefront({
   discoveryTotal,
   loyaltySlot,
   branches,
+  contactProfile,
 }: {
   theme: PartnerTheme;
   service: CityService;
@@ -145,8 +148,37 @@ export function FlormarStorefront({
    * partner_branches (status, pickup/delivery, per-branch availability).
    * Absent → the original static city list (pre-migration behaviour). */
   branches?: CartBranch[];
+  /** This partner's public contact profile (universal partner contact system,
+   * lib/data/partner-contact.ts). Absent → derived from this listing's own
+   * existing contact columns, so the Contact Us dialog always shows this
+   * partner's real details and nothing else. */
+  contactProfile?: PartnerContactProfile;
 }) {
   const t = useTranslations("flormarPreview");
+  const tpc = useTranslations("partnerContact");
+  const [contactOpen, setContactOpen] = useState(false);
+  const contact = useMemo(
+    () =>
+      contactProfile ??
+      publicPartnerContact(
+        legacyListingToProfile({
+          phone: service.phone,
+          whatsapp: service.whatsapp,
+          email: service.email,
+          website: service.website,
+          mapsUrl: service.mapsUrl,
+          openingHoursStructured: service.openingHoursStructured,
+          socialInstagram: service.socialInstagram,
+          socialFacebook: service.socialFacebook,
+          socialTiktok: service.socialTiktok,
+          socialSnapchat: service.socialSnapchat,
+          socialX: service.socialX,
+          socialYoutube: service.socialYoutube,
+          socialTelegram: service.socialTelegram,
+        })
+      ),
+    [contactProfile, service]
+  );
   const tp = useTranslations("products");
   const tc = useTranslations("cart");
   const tn = useTranslations("nav");
@@ -362,9 +394,10 @@ export function FlormarStorefront({
 
           {/* Main Flormar navigation: the same official-site category
               philosophy (Face/Eyes/Lips/Nails/Skin Care/Accessories) as the
-              Category Navigation and Shopping sections below, plus a link
-              to the Hargeisa store-information section — one nav, reused
-              everywhere, not a separate list to keep in sync. */}
+              Category Navigation and Shopping sections below, plus the
+              universal partner "Contact Us" dialog (opens in place, no
+              navigation) — one nav, reused everywhere, not a separate list
+              to keep in sync. */}
           <nav aria-label={t("categoryTitle")} className="hidden shrink-0 items-center gap-1 lg:flex">
             {FLORMAR_PRIMARY_CATEGORY_GROUPS.map((group) => (
               <button
@@ -382,12 +415,16 @@ export function FlormarStorefront({
                 {t(group.titleKey)}
               </button>
             ))}
-            <a
-              href="#hargeisa-store"
+            <button
+              type="button"
+              onClick={() => setContactOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={contactOpen}
+              data-testid="flormar-contact-us"
               className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors hover:bg-ink/5 dark:hover:bg-white/10 ${locale === "so" ? "lg:max-2xl:px-2" : "lg:max-xl:px-2"}`}
             >
-              {t("hargeisaStoreNavLabel")}
-            </a>
+              {tpc("button")}
+            </button>
           </nav>
 
           <div className="relative hidden max-w-xs flex-1 sm:block">
@@ -901,7 +938,7 @@ export function FlormarStorefront({
       {/* Mobile/tablet menu — same BottomSheet every other mobile drawer on
           the site already uses (booking bars, favorites), not a new sheet
           implementation. Lists the same 6 category groups (plus "All
-          Products" and a Hargeisa Store link) as the desktop nav — one
+          Products" and Contact Us) as the desktop nav — one
           category list, reused everywhere. */}
       <BottomSheet open={categoryMenuOpen} onClose={() => setCategoryMenuOpen(false)} title={t("categoryTitle")}>
         <div className="grid grid-cols-2 gap-3">
@@ -937,14 +974,20 @@ export function FlormarStorefront({
             </button>
           ))}
         </div>
-        <a
-          href="#hargeisa-store"
-          onClick={() => setCategoryMenuOpen(false)}
-          className="mt-3 block rounded-xl2 border border-ink/10 px-4 py-3 text-center text-sm font-semibold transition-colors dark:border-white/10"
+        <button
+          type="button"
+          onClick={() => {
+            setCategoryMenuOpen(false);
+            setContactOpen(true);
+          }}
+          aria-haspopup="dialog"
+          className="mt-3 block w-full rounded-xl2 border border-ink/10 px-4 py-3 text-center text-sm font-semibold transition-colors dark:border-white/10"
         >
-          {t("hargeisaStoreNavLabel")}
-        </a>
+          {tpc("button")}
+        </button>
       </BottomSheet>
+
+      <PartnerContactDialog open={contactOpen} onClose={() => setContactOpen(false)} profile={contact} partnerName={service.name} accentColor={theme.primaryStrong} />
     </>
   );
 }

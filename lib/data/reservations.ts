@@ -1,9 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/request-user";
 import { mapTableReservation } from "./mappers";
+import { loaded, loadFailed, type LoadResult } from "./load-result";
+import { businessNameOf, buildNameLookup, type NameLookup, type WithBusinessName } from "./business-names";
 import type { TableReservation } from "@/types";
 
-export type CustomerTableReservation = TableReservation & { businessName: string };
-export type AdminTableReservation = TableReservation & { businessName: string };
+export type CustomerTableReservation = TableReservation & WithBusinessName;
+export type AdminTableReservation = TableReservation & WithBusinessName;
 
 /**
  * Resolves the real business name for each reservation's polymorphic
@@ -16,7 +19,7 @@ export type AdminTableReservation = TableReservation & { businessName: string };
 async function resolveTableReservationBusinessNames(
   supabase: Awaited<ReturnType<typeof createClient>>,
   reservations: TableReservation[]
-): Promise<Map<string, string>> {
+): Promise<NameLookup> {
   const idsByType: Record<TableReservation["listingType"], string[]> = { restaurant: [], cafe: [], service: [] };
   for (const r of reservations) idsByType[r.listingType].push(r.listingId);
 
@@ -26,11 +29,7 @@ async function resolveTableReservationBusinessNames(
     idsByType.service.length ? supabase.from("services").select("id, name").in("id", idsByType.service) : { data: [] },
   ]);
 
-  const nameLookup = new Map<string, string>();
-  for (const rows of [restaurantRows.data ?? [], cafeRows.data ?? [], serviceRows.data ?? []]) {
-    for (const row of rows as { id: string; name: string }[]) nameLookup.set(row.id, row.name);
-  }
-  return nameLookup;
+  return buildNameLookup({ restaurant: restaurantRows, cafe: cafeRows, service: serviceRows });
 }
 
 /**
@@ -42,12 +41,11 @@ async function resolveTableReservationBusinessNames(
  * shopper who requested a table had no way to see or track it. Business
  * name is resolved per row (listing_id is polymorphic, no FK).
  */
-export async function getMyTableReservations(): Promise<CustomerTableReservation[]> {
+export async function getMyTableReservations(): Promise<LoadResult<CustomerTableReservation[]>> {
+  const auth = await getRequestAuth();
+  if (auth.status !== "signed_in") return loadFailed("my table reservations");
+  const { user } = auth;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
 
   const { data, error } = await supabase
     .from("table_reservations")
@@ -56,11 +54,11 @@ export async function getMyTableReservations(): Promise<CustomerTableReservation
     .order("reservation_date", { ascending: false })
     .order("reservation_time", { ascending: false });
 
-  if (error || !data?.length) return [];
+  if (error || !data) return loadFailed("my table reservations", error);
   const reservations = data.map(mapTableReservation);
   const nameLookup = await resolveTableReservationBusinessNames(supabase, reservations);
 
-  return reservations.map((r) => ({ ...r, businessName: nameLookup.get(r.listingId) ?? "Removed listing" }));
+  return loaded(reservations.map((r) => ({ ...r, ...businessNameOf(nameLookup, r.listingType, r.listingId) })));
 }
 
 /**
@@ -84,7 +82,7 @@ export async function getAllReservationsForAdmin(): Promise<AdminTableReservatio
   const reservations = data.map(mapTableReservation);
   const nameLookup = await resolveTableReservationBusinessNames(supabase, reservations);
 
-  return reservations.map((r) => ({ ...r, businessName: nameLookup.get(r.listingId) ?? "Removed listing" }));
+  return reservations.map((r) => ({ ...r, ...businessNameOf(nameLookup, r.listingType, r.listingId) }));
 }
 
 /**

@@ -5,6 +5,8 @@ import { refreshSupabaseSession } from "./lib/supabase/middleware";
 import { CITY_SERVICES_PUBLIC_ENABLED, isHotelSlugPublic, isPublicCityServiceSlug } from "./lib/config/features";
 import { publicHotelExists } from "./lib/data/public-hotel-exists";
 import { publicListingExists, publicListingTableFor } from "./lib/data/public-listing-exists";
+import { REQUESTED_PATH_HEADER, loginPath, pathWithSearch } from "./lib/auth/requested-path";
+import { isAccessCheckUnavailable } from "./lib/utils/supabase-errors";
 
 const intlMiddleware = createMiddleware({
   locales,
@@ -23,6 +25,9 @@ const BUSINESS_OWNER_ADMIN_SECTIONS = new Set(["hotels", "restaurants", "cafes",
 export default async function middleware(request: NextRequest) {
   // Locale routing runs first and produces the response we'll actually
   // return — including the correct /en, /ar, /so rewrite/redirect.
+  // The requested page + query (?tab=orders) travels on the request, so a page guard that has to
+  // send someone to sign-in can return them exactly there (next-intl forwards request headers).
+  request.headers.set(REQUESTED_PATH_HEADER, pathWithSearch(request.nextUrl));
   const response = intlMiddleware(request);
 
   // Gated here, before any rendering starts, for the same reason the auth
@@ -121,7 +126,7 @@ export default async function middleware(request: NextRequest) {
   // skipped until env vars are configured, so the app still runs before a
   // Supabase project is connected (see README).
   if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    const { user, supabase } = await refreshSupabaseSession(request, response);
+    const { auth, supabase } = await refreshSupabaseSession(request, response);
 
     // /dashboard and /admin are also gated by lib/supabase/guards.ts on the
     // page itself (defense-in-depth). But every route under app/[locale]
@@ -131,24 +136,32 @@ export default async function middleware(request: NextRequest) {
     // instead of a real HTTP redirect, which a bot, crawler, or anything
     // without JS will simply never follow. Gating here, before any
     // rendering starts, guarantees a genuine HTTP 307 every time.
+    //
+    // Only a DEFINITE answer redirects. When Supabase Auth (or the role
+    // lookup) is slow or unreachable the request continues to the page,
+    // whose own guard asks again and is authoritative: it renders the page
+    // only after a real "signed in, allowed" answer, and otherwise redirects
+    // or shows the "could not verify, try again" screen. Every page under
+    // these three sections has its own guard — keep it that way.
     const segments = request.nextUrl.pathname.split("/").filter(Boolean);
     if (isLocale(segments[0])) {
       const locale = segments[0];
       const section = segments[1];
 
       if (section === "dashboard" || section === "admin" || section === "business") {
-        if (!user) {
-          const loginUrl = new URL(`/${locale}/auth/login`, request.url);
-          loginUrl.searchParams.set("next", request.nextUrl.pathname);
-          return NextResponse.redirect(loginUrl);
+        if (auth.status === "signed_out") {
+          return NextResponse.redirect(new URL(loginPath(locale, pathWithSearch(request.nextUrl)), request.url));
         }
+        if (auth.status === "unavailable") return response;
+        const { user } = auth;
 
         if (section === "admin") {
-          const { data: profile } = await supabase
+          const { data: profile, error, status } = await supabase
             .from("profiles")
             .select("role")
             .eq("id", user.id)
             .single();
+          if (isAccessCheckUnavailable(error, status)) return response; // the page's guard decides
 
           const role = profile?.role;
           // Business owners may only edit/list their own listings, never
@@ -169,11 +182,12 @@ export default async function middleware(request: NextRequest) {
         // is available to both roles; ownership of individual data is
         // still scoped by RLS + lib/data/business.ts's owner_id filters).
         if (section === "business") {
-          const { data: profile } = await supabase
+          const { data: profile, error, status } = await supabase
             .from("profiles")
             .select("role")
             .eq("id", user.id)
             .single();
+          if (isAccessCheckUnavailable(error, status)) return response; // the page's guard decides
 
           const role = profile?.role;
           if (role !== "owner" && role !== "business_owner") {

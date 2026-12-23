@@ -1,211 +1,205 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { mapNotification } from "@/lib/data/mappers";
-import { markNotificationAsRead, markAllNotificationsAsRead, deleteNotification, getMoreNotifications } from "@/lib/actions/notifications";
+import {
+  getNotificationSnapshot,
+  getMoreNotifications,
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+  deleteNotification,
+} from "@/lib/actions/notifications";
+import { createNotificationStore, SNAPSHOT_LIMIT, type AlertHandler, type NotificationState } from "@/lib/notifications/notification-store";
 import type { Notification } from "@/types";
 import type { Database } from "@/types/database";
 
 type NotificationRow = Database["public"]["Tables"]["notifications"]["Row"];
-type InsertListener = (n: Notification) => void;
 
 /**
- * lib/supabase/client.ts's createClient() returns a cached singleton
- * SupabaseClient in the browser, and Supabase's RealtimeClient.channel(topic)
- * returns the SAME channel object for a repeated topic string instead of a
- * fresh one. Two components mounting this hook at once for the same user
- * (e.g. the header's desktop + mobile notification bells, both rendered in
- * the DOM simultaneously) would otherwise both call .channel("notifications-
- * <uid>") and get back the same object — the second caller's .on() then
- * throws "cannot add `postgres_changes` callbacks ... after `subscribe()`"
- * because the first caller already subscribed it.
- *
- * This module-level registry makes exactly one real channel.on().subscribe()
- * happen per userId per browser tab, however many components observe it,
- * and only tears it down once the last one unmounts.
+ * How new notifications reach an open page:
+ *  1. Supabase Realtime (INSERT on public.notifications, own rows only via RLS) — instant, but ONLY
+ *     once the table is in the `supabase_realtime` publication. It is not on TEST (checked
+ *     2026-12-21) and no migration adds it: see supabase/held-migrations/*_notifications_realtime.sql.
+ *  2. A light poll of one server action (newest 20 + unread count, one auth check), only while the
+ *     tab is visible, plus an immediate check when the tab regains focus / comes back online.
+ *     Every 60 s until a Realtime event has actually arrived in this tab; then every 5 min as a
+ *     safety net (Realtime proved itself).
+ * Both feed the same store, which drops duplicates by id.
  */
-const sharedChannels = new Map<string, { channel: RealtimeChannel; listeners: Set<InsertListener>; refCount: number }>();
+const POLL_MS = 60_000;
+const POLL_MS_WITH_REALTIME = 300_000;
+const FOCUS_REFRESH_MIN_GAP_MS = 15_000;
 
-function subscribeShared(userId: string, onInsert: InsertListener): () => void {
-  let entry = sharedChannels.get(userId);
+const store = createNotificationStore({
+  fetchSnapshot: (limit) => getNotificationSnapshot(limit),
+  fetchOlder: (before, limit) => getMoreNotifications(before, limit),
+  markRead: (id) => markNotificationAsRead(id),
+  markAllRead: () => markAllNotificationsAsRead(),
+  remove: (id) => deleteNotification(id),
+});
 
-  if (!entry) {
-    const listeners = new Set<InsertListener>();
-    const channel = createClient()
+// ---- sign-out / account switch: signing out is a client-side navigation here (no full reload), so
+// the store would otherwise still hold the previous user's notifications when someone else signs in
+// on the same tab. Cleared the moment the session's user is no longer the store's user.
+let authWatched = false;
+function watchAuth() {
+  if (authWatched || !isSupabaseConfigured()) return;
+  authWatched = true;
+  createClient().auth.onAuthStateChange((_event, session) => {
+    const owner = store.getState().userId;
+    if (owner !== null && owner !== (session?.user?.id ?? null)) store.clear();
+  });
+}
+
+// ---- live connection: one per tab, kept while at least one "live" view is mounted ----
+let liveUsers = 0;
+let stopLive: (() => void) | null = null;
+
+function startLive(): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let realtimeConfirmed = false;
+  let channel: RealtimeChannel | null = null;
+  let channelUser: string | null = null;
+
+  const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(tick, realtimeConfirmed ? POLL_MS_WITH_REALTIME : POLL_MS);
+  };
+  const tick = () => {
+    if (visible()) void store.refresh();
+    schedule();
+  };
+  const onWake = () => {
+    if (visible() && store.msSinceLastRefresh() > FOCUS_REFRESH_MIN_GAP_MS) void store.refresh();
+  };
+
+  const syncChannel = () => {
+    const userId = store.getState().userId;
+    if (userId === channelUser || !isSupabaseConfigured()) return;
+    if (channel) void createClient().removeChannel(channel);
+    channel = null;
+    channelUser = userId;
+    if (!userId) return;
+    channel = createClient()
       .channel(`notifications-${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
-        (payload) => {
-          const next = mapNotification(payload.new as NotificationRow);
-          listeners.forEach((listener) => listener(next));
-        }
-      )
-      .subscribe();
-    entry = { channel, listeners, refCount: 0 };
-    sharedChannels.set(userId, entry);
-  }
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, (payload) => {
+        realtimeConfirmed = true;
+        store.receive(mapNotification(payload.new as NotificationRow));
+      })
+      .subscribe((status) => {
+        // (re)connected: catch anything that arrived while the socket was down
+        if (status === "SUBSCRIBED" && store.getState().ready) void store.refresh();
+      });
+  };
 
-  entry.listeners.add(onInsert);
-  entry.refCount += 1;
+  const unsubscribeStore = store.subscribe(syncChannel);
+  syncChannel();
+  void store.ensureLoaded();
+  schedule();
+  document.addEventListener("visibilitychange", onWake);
+  window.addEventListener("focus", onWake);
+  window.addEventListener("online", onWake);
 
   return () => {
-    const current = sharedChannels.get(userId);
-    if (!current) return;
-    current.listeners.delete(onInsert);
-    current.refCount -= 1;
-    if (current.refCount <= 0) {
-      createClient().removeChannel(current.channel);
-      sharedChannels.delete(userId);
-    }
+    if (timer) clearTimeout(timer);
+    unsubscribeStore();
+    document.removeEventListener("visibilitychange", onWake);
+    window.removeEventListener("focus", onWake);
+    window.removeEventListener("online", onWake);
+    if (channel) void createClient().removeChannel(channel);
+    channel = null;
+    channelUser = null;
   };
 }
 
-/**
- * Client-side live view of the signed-in user's notifications — seeded
- * from server-fetched `initialItems`/`initialUnread` (no flash of empty
- * state), then kept current two ways: a Supabase Realtime subscription for
- * new rows arriving from another session/device, and optimistic local
- * updates for mark-read actions the user triggers here themselves.
- *
- * The signed-in user's id is resolved client-side purely to scope the
- * realtime channel filter — every actual read/write still goes through
- * the session-authenticated server actions in lib/actions/notifications.ts,
- * which independently enforce "own rows only" via RLS/auth.uid(), so
- * callers don't need to source or pass an id themselves.
- */
-export function useLiveNotifications(
-  initialItems: Notification[],
-  initialUnread: number,
-  pageSize = 20,
-  onInsert?: (n: Notification) => void
-) {
-  const [items, setItems] = useState<Notification[]>(initialItems);
-  const [unreadCount, setUnreadCount] = useState(initialUnread);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(initialItems.length >= pageSize);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-
+function useLiveConnection(enabled: boolean) {
   useEffect(() => {
-    setItems(initialItems);
-    setUnreadCount(initialUnread);
-    setHasMore(initialItems.length >= pageSize);
-    // Only re-sync when the server-fetched snapshot itself changes (e.g.
-    // navigating between pages that each fetch their own initial page of
-    // notifications) — not on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialItems, initialUnread]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured()) return;
-    let active = true;
-    createClient()
-      .auth.getUser()
-      .then(({ data }) => {
-        if (active) setUserId(data.user?.id ?? null);
-      });
+    if (!enabled) return;
+    liveUsers += 1;
+    if (liveUsers === 1) stopLive = startLive();
     return () => {
-      active = false;
+      liveUsers -= 1;
+      if (liveUsers === 0) {
+        stopLive?.();
+        stopLive = null;
+      }
     };
-  }, []);
+  }, [enabled]);
+}
 
+const getState = () => store.getState();
+const EMPTY_SERVER_STATE: NotificationState = { userId: null, items: [], unread: 0, ready: false, loadFailed: false, olderExhausted: false, loadingMore: false };
+const getServerState = () => EMPTY_SERVER_STATE;
+
+function useStoreState(): NotificationState {
+  return useSyncExternalStore(store.subscribe, getState, getServerState);
+}
+
+/**
+ * The signed-in user's notifications, shared by every view in the tab (header bells, the
+ * notification pages, the dashboard badge). Pass the server-rendered first page as `seed`
+ * where a page has one; the header bell passes none and the store loads once for everyone.
+ *
+ * Until the store holds THIS user's data, a seeded view shows its own seed (so the server HTML
+ * and the first client render match, and nothing flashes empty).
+ */
+export function useLiveNotifications(options: {
+  seed?: { userId: string; items: Notification[]; unread: number } | null;
+  pageSize?: number;
+  /** Keep the live connection (polling / Realtime) open while mounted. */
+  live?: boolean;
+} = {}) {
+  const { seed = null, pageSize = SNAPSHOT_LIMIT, live = true } = options;
+  const state = useStoreState();
+  useLiveConnection(live);
+  useEffect(watchAuth, []);
+
+  const seeded = useRef<unknown>(null);
   useEffect(() => {
-    if (!userId || !isSupabaseConfigured()) return;
+    if (!seed || seeded.current === seed.items) return;
+    seeded.current = seed.items;
+    store.seed({ userId: seed.userId, items: seed.items, unread: seed.unread, limit: pageSize });
+  }, [seed, pageSize]);
 
-    return subscribeShared(userId, (next) => {
-      setItems((prev) => [next, ...prev].slice(0, 50));
-      if (!next.isRead) setUnreadCount((count) => count + 1);
-      onInsert?.(next);
-    });
-    // onInsert is a per-render closure (usually inline in the caller); only
-    // userId should ever re-subscribe the channel.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  const useStore = state.ready && (!seed || state.userId === seed.userId);
+  const items = useStore ? state.items : seed?.items ?? [];
+  const unreadCount = useStore ? state.unread : seed?.unread ?? 0;
+  const hasMore = useStore ? !state.olderExhausted : (seed?.items.length ?? 0) >= pageSize;
 
-  // Every Server Action call below is wrapped in try/catch, not just
-  // checked for `!result.ok` — offline (or any genuine network failure)
-  // makes the call itself reject, which would otherwise both throw an
-  // unhandled rejection and skip the optimistic-update rollback entirely.
+  return {
+    items,
+    unreadCount,
+    ready: useStore,
+    /** The store has an answer for a signed-in user (not "signed out", not "still loading"). */
+    loaded: state.ready && state.userId !== null,
+    /** Nothing could be loaded yet — show the failure, not an empty list. */
+    loadFailed: !useStore && !seed && state.loadFailed,
+    retry: useCallback(() => store.refresh(), []),
+    hasMore,
+    isLoadingMore: state.loadingMore,
+    markOneRead: useCallback((id: string) => store.markRead(id), []),
+    markAllRead: useCallback(() => store.markAllRead(), []),
+    deleteOne: useCallback((id: string) => store.remove(id), []),
+    loadMore: useCallback(() => store.loadMore(pageSize), [pageSize]),
+  };
+}
 
-  const markOneRead = useCallback(async (id: string) => {
-    const target = items.find((n) => n.id === id);
-    if (!target || target.isRead) return;
+/** Unread count for a badge rendered next to server data (dashboard tab badge). */
+export function useUnreadNotificationCount(userId: string | null | undefined, fallback: number): number {
+  const state = useStoreState();
+  return state.ready && userId && state.userId === userId ? state.unread : fallback;
+}
 
-    setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-    setUnreadCount((count) => Math.max(0, count - 1));
-
-    function rollback() {
-      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: false } : n)));
-      setUnreadCount((count) => count + 1);
-    }
-
-    try {
-      const result = await markNotificationAsRead(id);
-      if (!result.ok) rollback();
-    } catch {
-      rollback();
-    }
-  }, [items]);
-
-  const markAllRead = useCallback(async () => {
-    const previous = items;
-    setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    setUnreadCount(0);
-
-    function rollback() {
-      setItems(previous);
-      setUnreadCount(previous.filter((n) => !n.isRead).length);
-    }
-
-    try {
-      const result = await markAllNotificationsAsRead();
-      if (!result.ok) rollback();
-    } catch {
-      rollback();
-    }
-  }, [items]);
-
-  const deleteOne = useCallback(async (id: string) => {
-    const found = items.find((n) => n.id === id);
-    if (!found) return;
-    // Rebound as a plain `Notification` (not `| undefined`) so the
-    // `rollback` closure below doesn't lose the narrowing `found` already has.
-    const target: Notification = found;
-
-    setItems((prev) => prev.filter((n) => n.id !== id));
-    if (!target.isRead) setUnreadCount((count) => Math.max(0, count - 1));
-
-    function rollback() {
-      setItems((prev) => [...prev, target].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)));
-      if (!target.isRead) setUnreadCount((count) => count + 1);
-    }
-
-    try {
-      const result = await deleteNotification(id);
-      if (!result.ok) rollback();
-    } catch {
-      rollback();
-    }
-  }, [items]);
-
-  const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || items.length === 0) return;
-    setIsLoadingMore(true);
-    const oldestCreatedAt = items[items.length - 1].createdAt;
-    try {
-      const next = await getMoreNotifications(oldestCreatedAt, pageSize);
-      setItems((prev) => [...prev, ...next]);
-      setHasMore(next.length >= pageSize);
-    } catch {
-      // Offline or a genuine server error — leave the existing list as-is
-      // rather than getting stuck with the "Load more" button spinning.
-    } finally {
-      setIsLoadingMore(false);
-    }
-  }, [isLoadingMore, hasMore, items, pageSize]);
-
-  return { items, unreadCount, markOneRead, markAllRead, deleteOne, loadMore, hasMore, isLoadingMore };
+/**
+ * Registers the tab's single "new notification" alert (sound + native notification). Several
+ * views may register; only the most recently mounted one is called, once per notification.
+ */
+export function useNotificationAlert(handler: AlertHandler) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => store.registerAlertHandler((n) => ref.current(n)), []);
 }

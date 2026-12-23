@@ -4,6 +4,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { requireAdmin } from "@/lib/supabase/guards";
 import { getAllProductOrdersForAdmin } from "@/lib/data/product-orders";
 import { AdminProductOrdersList } from "@/components/admin/admin-product-orders-list";
+import { LoadFailed } from "@/components/shared/load-failed";
 
 export const metadata: Metadata = { title: "Product Orders — Admin", robots: { index: false, follow: false } };
 
@@ -25,13 +26,15 @@ export default async function AdminProductOrdersPage({ params: { locale } }: { p
     <section className="container-px mx-auto py-14">
       <div>
         <h1 className="font-display text-2xl font-semibold">{t("productOrdersAdminTitle")}</h1>
-        <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">
-          {t("productOrdersAdminSubtitle", { count: orders.length })}
-        </p>
+        {orders.ok && (
+          <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">
+            {t("productOrdersAdminSubtitle", { count: orders.data.length })}
+          </p>
+        )}
       </div>
 
       <div className="mt-8">
-        <AdminProductOrdersList orders={orders} />
+        {orders.ok ? <AdminProductOrdersList orders={orders.data} /> : <LoadFailed what="orders" />}
       </div>
     </section>
   );

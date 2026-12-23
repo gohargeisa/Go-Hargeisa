@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { AlertTriangle, CheckCircle2, Eye, Pencil } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
@@ -15,6 +14,7 @@ import {
   type HotelRoomPublishInput,
 } from "@/lib/validation/hotel-publish";
 import { HotelDetailView } from "@/components/hotels/hotel-detail-view";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 // Always the latest saved draft — never cached, never indexed.
 export const dynamic = "force-dynamic";
@@ -33,10 +33,10 @@ export default async function AdminHotelPreviewPage({
   params: { locale: Locale; id: string };
 }) {
   const access = await requireListingsAccess(locale, `/${locale}/admin/hotels/${id}/preview`);
-  if (!access) notFound();
+  if (!access) return <InlineNotFound locale={locale} />;
 
   const hotel = await getHotelForAdminPreview(id, locale);
-  if (!hotel) notFound();
+  if (!hotel) return <InlineNotFound locale={locale} />;
 
   const t = await getTranslations({ locale, namespace: "admin" });
 

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { LogOut, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { clearOfflineFavorites } from "@/lib/offline/favorites-store";
+import { clearPreviousUserData } from "@/lib/offline/private-data";
+import { expectLocalSignOut } from "@/lib/offline/session-watch";
 import type { Locale } from "@/lib/i18n/config";
 
 export function SignOutButton({ locale, className }: { locale: Locale; className?: string }) {
@@ -16,10 +17,11 @@ export function SignOutButton({ locale, className }: { locale: Locale; className
   function onClick() {
     startTransition(async () => {
       const supabase = createClient();
+      expectLocalSignOut();
       await supabase.auth.signOut();
       // Prevents the next person on a shared device from reading this
-      // user's saved businesses via the offline favorites sheet.
-      await clearOfflineFavorites();
+      // user's saved businesses or cached pages offline.
+      await clearPreviousUserData();
       router.push(`/${locale}`);
       router.refresh();
     });

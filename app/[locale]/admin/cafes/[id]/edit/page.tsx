@@ -1,6 +1,5 @@
 import type { Database } from "@/types/database";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireListingsAccess } from "@/lib/supabase/guards";
@@ -9,6 +8,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { CafeForm, type CafeFormInput } from "@/components/admin/cafe-form";
 import { getUserDisplayInfo } from "@/lib/actions/claims";
 import type { MediaVideo } from "@/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 export const metadata: Metadata = { title: "Edit Cafe — Admin" };
 
@@ -38,13 +38,13 @@ export default async function EditCafePage({
     .single();
 
   if (error || !data) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const cafe = data as unknown as Database["public"]["Tables"]["cafes"]["Row"];
 
   if (access?.role === "business_owner" && cafe.owner_id !== access.userId) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const gallery = Array.isArray(cafe.gallery)

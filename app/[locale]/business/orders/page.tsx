@@ -6,7 +6,8 @@ import type { OrderableListingType } from "@/types";
 import { getActiveListing } from "@/lib/data/business";
 import { getProductOrdersForListing } from "@/lib/data/product-orders";
 import { ProductOrdersTable } from "@/components/business/product-orders-table";
-import { isMultiBranchListing } from "@/lib/data/branches";
+import { LoadFailed } from "@/components/shared/load-failed";
+import { readMultiBranch } from "@/lib/data/branches";
 
 export const metadata: Metadata = { title: "Orders — Dashboard", robots: { index: false } };
 
@@ -26,7 +27,10 @@ export default async function OrdersPage({ params: { locale } }: { params: { loc
   // A multi-branch business's orders are run by its branch teams and central
   // supervisor (/branches); here they are view-only — the database refuses
   // changes and deletions from this role anyway.
-  const multiBranch = await isMultiBranchListing(listingType, listing.id);
+  const branchState = await readMultiBranch(listingType, listing.id);
+  const multiBranch = branchState === "yes";
+  // Could not find out whether branches run these orders: no actions, and no "no orders" claim.
+  const actionsUnknown = branchState === "unknown";
 
   return (
     <div>
@@ -34,13 +38,27 @@ export default async function OrdersPage({ params: { locale } }: { params: { loc
         <h1 className="font-display text-2xl font-bold">{t("ordersTitle")}</h1>
         <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">{t("ordersSubtitle")}</p>
       </div>
-      <ProductOrdersTable
-        listingType={listingType}
-        listingId={listing.id}
-        orders={orders}
-        revalidatePath={currentPath}
-        permissions={multiBranch ? { advance: false, cancel: false, delete: false } : undefined}
-      />
+      {/* Multi-branch only: RLS ("Branch isolation: read orders") shows the business owner only
+          orders assigned to a branch — unassigned ones are handled centrally (/branches/unassigned).
+          Say so instead of implying there are no orders. Single-location businesses: unchanged. */}
+      {multiBranch && orders.ok && orders.data.length > 0 && (
+        <p className="mb-4 rounded-xl border border-ink/8 bg-ink/[0.02] px-4 py-3 text-sm text-ink/65 dark:border-white/10 dark:bg-white/5 dark:text-sand/65" role="note">
+          {t("multiBranchOrdersNote")}
+        </p>
+      )}
+      {actionsUnknown && orders.ok && orders.data.length > 0 && <LoadFailed what="orderActions" compact />}
+      {orders.ok && !(actionsUnknown && orders.data.length === 0) ? (
+        <ProductOrdersTable
+          listingType={listingType}
+          listingId={listing.id}
+          orders={orders.data}
+          revalidatePath={currentPath}
+          permissions={multiBranch || actionsUnknown ? { advance: false, cancel: false, delete: false } : undefined}
+          emptyState={multiBranch ? { title: t("multiBranchOrdersEmptyTitle"), description: t("multiBranchOrdersEmptyDescription") } : undefined}
+        />
+      ) : (
+        <LoadFailed what="orders" />
+      )}
     </div>
   );
 }

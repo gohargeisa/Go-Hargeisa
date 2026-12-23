@@ -51,9 +51,3 @@ export async function getOfflineFavorites(): Promise<OfflineFavorite[]> {
   const favorites = await idbGetAll<OfflineFavorite>(FAVORITES_STORE);
   return favorites.sort((a, b) => a.name.localeCompare(b.name));
 }
-
-/** Called on sign-out so a previous user's saved businesses aren't readable
- * via the offline sheet on a shared device afterward. */
-export async function clearOfflineFavorites(): Promise<void> {
-  await idbClear(FAVORITES_STORE);
-}

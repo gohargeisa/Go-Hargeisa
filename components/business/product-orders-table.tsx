@@ -4,11 +4,15 @@ import { formatTime } from "@/lib/i18n/format-date";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
-import { Check, ChevronDown, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Trash2, X } from "lucide-react";
 import { WhatsAppIcon } from "@/components/shared/brand-icons";
 import { OrderItemThumb } from "@/components/shared/order-item-thumb";
-import { updateProductOrderStatus, deleteOldProductOrders, deleteProductOrder } from "@/lib/actions/product-orders";
+import { ToastViewport, useToast } from "@/components/shared/toast";
+import { updateProductOrderStatus, deleteOldProductOrders, deleteProductOrder, getProductOrderDeletion } from "@/lib/actions/product-orders";
+import { useVerifiedDelete } from "@/lib/hooks/use-verified-delete";
 import { updateBranchOrderStatus } from "@/lib/actions/branches";
+import { orderDeleteErrorMessage, orderStatusErrorMessage } from "@/lib/utils/order-status-error";
+import { useOrderStatusChange } from "@/lib/hooks/use-order-status-change";
 import { toWhatsAppHref } from "@/lib/utils/whatsapp";
 import { fulfillmentCityLabel } from "@/lib/config/flormar-branches";
 import type { ProductOrder, OrderableListingType } from "@/types";
@@ -100,11 +104,18 @@ function OrderCard({
   locale,
   canAdvance = true,
   canCancelOrder = true,
+  saving = false,
+  deleteBlocked = false,
 }: {
   order: ProductOrder;
   isExpanded: boolean;
   onToggle: () => void;
+  /** Disables this order's buttons (a change or delete for THIS order is in flight). */
   isPending: boolean;
+  /** A status change for this order is being saved: `order.status` already shows the new status. */
+  saving?: boolean;
+  /** A delete of this order has an unknown outcome: the button re-checks instead of deleting again. */
+  deleteBlocked?: boolean;
   onStatusChange: (order: ProductOrder, status: ProductOrder["status"]) => void;
   onDelete?: (order: ProductOrder) => void;
   contactHref: (order: ProductOrder) => string;
@@ -132,8 +143,8 @@ function OrderCard({
               )}
             </div>
             <p className="text-xs text-ink/50 dark:text-sand/50">
-              {order.customerPhone} · {t("itemCountLabel", { count: itemCount })}
-              {order.total != null ? ` · $${order.total.toFixed(2)}` : ""}
+              <bdi dir="ltr">{order.customerPhone}</bdi> · {t("itemCountLabel", { count: itemCount })}
+              {order.total != null && <> · <bdi dir="ltr">${order.total.toFixed(2)}</bdi></>}
             </p>
             <p className="font-mono text-[11px] text-ink/40 dark:text-sand/40">
               {order.orderReference} · {formatDateTime(order.createdAt, locale)}
@@ -157,7 +168,7 @@ function OrderCard({
                 <span className="min-w-0 flex-1 truncate text-ink/70 dark:text-sand/70">
                   {item.productName}
                   {item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
-                  {item.quantity > 1 && <span className="text-ink/40 dark:text-sand/40"> (${item.unitPrice.toFixed(2)} {tp("unitPriceLabel").toLowerCase()})</span>}
+                  {item.quantity > 1 && <span className="text-ink/40 dark:text-sand/40"> (<bdi dir="ltr">${item.unitPrice.toFixed(2)}</bdi> {tp("unitPriceLabel").toLowerCase()})</span>}
                   {item.addons.length > 0 && <span className="text-ink/40 dark:text-sand/40"> ({item.addons.map((a) => a.name).join(", ")})</span>}
                   {item.selectedOptions && item.selectedOptions.length > 0 && (
                     <span className="block text-ink/40 dark:text-sand/40">
@@ -165,23 +176,23 @@ function OrderCard({
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 font-semibold">${item.lineTotal.toFixed(2)}</span>
+                <span className="shrink-0 font-semibold"><bdi dir="ltr">${item.lineTotal.toFixed(2)}</bdi></span>
               </div>
             ))}
             <div className="flex items-center justify-between border-t border-ink/8 pt-1.5 dark:border-white/10">
               <span className="text-ink/60 dark:text-sand/60">{tp("subtotalLabel")}</span>
-              <span>${order.subtotal.toFixed(2)}</span>
+              <span><bdi dir="ltr">${order.subtotal.toFixed(2)}</bdi></span>
             </div>
             {!!order.taxAmount && (
               <div className="flex items-center justify-between text-ink/60 dark:text-sand/60">
                 <span>{order.taxRate ? tp("taxLabel", { rate: (order.taxRate * 100).toFixed(order.taxRate * 100 % 1 === 0 ? 0 : 1) }) : tp("taxLabelZero")}</span>
-                <span>${order.taxAmount.toFixed(2)}</span>
+                <span><bdi dir="ltr">${order.taxAmount.toFixed(2)}</bdi></span>
               </div>
             )}
             {order.total != null && order.total !== order.subtotal && (
               <div className="flex items-center justify-between font-bold">
                 <span>{tp("totalLabel")}</span>
-                <span>${order.total.toFixed(2)}</span>
+                <span><bdi dir="ltr">${order.total.toFixed(2)}</bdi></span>
               </div>
             )}
           </div>
@@ -195,12 +206,17 @@ function OrderCard({
             {formatDate(order.preferredDate) && <p>{tp("preferredDateLabel")}: {formatDate(order.preferredDate)}</p>}
             {order.preferredTime && <p>{tp("preferredTimeLabel")}: {order.preferredTime}</p>}
             {order.recipientName && <p>{tp("recipientNameLabel")}: {order.recipientName}</p>}
-            {order.recipientPhone && <p>{tp("recipientPhoneLabel")}: {order.recipientPhone}</p>}
+            {order.recipientPhone && <p>{tp("recipientPhoneLabel")}: <bdi dir="ltr">{order.recipientPhone}</bdi></p>}
             {order.occasion && <p>{tp("occasionLabel")}: {order.occasion}</p>}
             {order.messageNote && <p className="col-span-2 sm:col-span-3">{tp("messageNoteLabel")}: {order.messageNote}</p>}
             {order.notes && <p className="col-span-2 sm:col-span-3">{t("notes")}: {order.notes}</p>}
           </div>
 
+          {saving && (
+            <p role="status" className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-primary-700 dark:text-primary-300">
+              <Loader2 size={13} className="animate-spin" aria-hidden="true" /> {tp("statusSaving")}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             {canCancelOrder && canCancel(order.status) && (
               <button
@@ -237,7 +253,7 @@ function OrderCard({
                 disabled={isPending}
                 className="flex items-center justify-center gap-1 rounded-full border border-ink/15 px-3 py-2 text-xs font-semibold text-ink/50 transition-colors hover:border-red-400 hover:text-red-600 disabled:opacity-60 dark:border-white/20 dark:text-sand/50"
               >
-                <Trash2 size={13} aria-hidden="true" /> {t("deleteOrderAction")}
+                <Trash2 size={13} aria-hidden="true" /> {deleteBlocked ? tp("checkAgain") : t("deleteOrderAction")}
               </button>
             )}
           </div>
@@ -278,6 +294,7 @@ export function ProductOrdersTable({
   revalidatePath,
   branchId,
   permissions = { advance: true, cancel: true, delete: true },
+  emptyState,
 }: {
   listingType: OrderableListingType;
   listingId: string;
@@ -291,13 +308,39 @@ export function ProductOrdersTable({
    * (role re-checked per branch on the server) and deleting is not offered —
    * branch roles keep order records. */
   branchId?: string;
+  /** Replaces the default "No orders yet" text when the list is empty (e.g. a multi-branch
+   * business, where unassigned orders exist but are not visible to the business owner).
+   * Omitted everywhere else, so every other screen keeps the default wording. */
+  emptyState?: { title: string; description: string };
 }) {
   const t = useTranslations("businessDashboard");
   const tp = useTranslations("productOrder");
   const locale = useLocale();
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
   const [isDeletingOld, startDeleteOld] = useTransition();
+  const { toast, showToast, dismiss } = useToast();
+
+  // Status changes: chosen status shown while saving, one request per order, success only when the
+  // server confirmed the row changed, translated message + previous status back on failure.
+  const statusChange = useOrderStatusChange({
+    orders,
+    send: (orderId, status) =>
+      branchId
+        ? updateBranchOrderStatus(branchId, orderId, status, [revalidatePath])
+        : updateProductOrderStatus(orderId, listingType, listingId, status, [revalidatePath]),
+    onResult: (result) => {
+      if (result?.ok) showToast("success", tp("statusUpdateSaved"));
+      else showToast("error", orderStatusErrorMessage(tp, result));
+    },
+    refresh: () => router.refresh(),
+  });
+  const { displayStatus, isSaving, entries } = statusChange;
+  const view = useMemo(
+    () => orders.map((o) => ({ ...o, status: displayStatus(o) })),
+    // displayStatus reads `entries`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [orders, entries]
+  );
   const [oldSectionOpen, setOldSectionOpen] = useState(false);
   // New orders open automatically (immediately actionable); everything else
   // starts collapsed so a long order history doesn't bury what's new.
@@ -313,28 +356,32 @@ export function ProductOrdersTable({
   }
 
   function onStatusChange(order: ProductOrder, status: ProductOrder["status"]) {
-    startTransition(async () => {
-      if (branchId) {
-        const result = await updateBranchOrderStatus(branchId, order.id, status, [revalidatePath]);
-        if (!result.ok) alert(result.error);
-      } else {
-        await updateProductOrderStatus(order.id, listingType, listingId, status, [revalidatePath]);
-      }
-      router.refresh();
-    });
+    void statusChange.change(order, status);
   }
+
+  // Delete: one at a time; an unknown outcome is verified before anything is said, and the order
+  // stays locked ("Check again") until it is known whether the delete went through.
+  const del = useVerifiedDelete({
+    send: (orderId) => deleteProductOrder(orderId, listingType, listingId, [revalidatePath]),
+    verify: (orderId) => getProductOrderDeletion(orderId, listingType, listingId),
+    messages: { deleted: tp("orderDeleted"), notDone: tp("deleteNotDone"), blocked: tp("deleteBlocked"), refused: (r) => orderDeleteErrorMessage(tp, r) },
+    notify: showToast,
+    refresh: () => router.refresh(),
+  });
+  const deletingId = del.busyId;
 
   function onDeleteOne(order: ProductOrder) {
+    if (deletingId || isSaving(order.id)) return;
+    if (del.blockedIds.has(order.id)) {
+      void del.recheck(order.id); // settle the unknown outcome first; never a second delete
+      return;
+    }
     if (!confirm(t("confirmDeleteOrder"))) return;
-    startTransition(async () => {
-      const result = await deleteProductOrder(order.id, listingType, listingId, [revalidatePath]);
-      if (!result.ok) alert(result.error ?? t("somethingWentWrong"));
-      router.refresh();
-    });
+    void del.remove(order.id);
   }
 
-  const activeOrders = useMemo(() => orders.filter((o) => !DELETABLE_STATUSES.includes(o.status)), [orders]);
-  const oldOrders = useMemo(() => orders.filter((o) => DELETABLE_STATUSES.includes(o.status)), [orders]);
+  const activeOrders = useMemo(() => view.filter((o) => !DELETABLE_STATUSES.includes(o.status)), [view]);
+  const oldOrders = useMemo(() => view.filter((o) => DELETABLE_STATUSES.includes(o.status)), [view]);
 
   function onDeleteOld() {
     if (oldOrders.length === 0) return;
@@ -353,8 +400,8 @@ export function ProductOrdersTable({
   if (orders.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-ink/15 p-10 text-center dark:border-white/15">
-        <p className="text-sm font-medium text-ink/55 dark:text-sand/55">{t("noOrdersYet")}</p>
-        <p className="mt-1 text-xs text-ink/40 dark:text-sand/40">{t("noOrdersYetDescription")}</p>
+        <p className="text-sm font-medium text-ink/55 dark:text-sand/55">{emptyState?.title ?? t("noOrdersYet")}</p>
+        <p className="mt-1 text-xs text-ink/40 dark:text-sand/40">{emptyState?.description ?? t("noOrdersYetDescription")}</p>
       </div>
     );
   }
@@ -369,7 +416,8 @@ export function ProductOrdersTable({
               order={o}
               isExpanded={expanded.has(o.id)}
               onToggle={() => toggleExpanded(o.id)}
-              isPending={isPending}
+              isPending={isSaving(o.id) || deletingId === o.id}
+              saving={isSaving(o.id)}
               onStatusChange={onStatusChange}
               contactHref={contactHref}
               t={t}
@@ -415,9 +463,11 @@ export function ProductOrdersTable({
                   order={o}
                   isExpanded={expanded.has(o.id)}
                   onToggle={() => toggleExpanded(o.id)}
-                  isPending={isPending}
+                  isPending={isSaving(o.id) || deletingId === o.id}
+                  saving={isSaving(o.id)}
                   onStatusChange={onStatusChange}
                   onDelete={branchId || !permissions.delete ? undefined : onDeleteOne}
+                  deleteBlocked={del.blockedIds.has(o.id)}
                   contactHref={contactHref}
                   t={t}
                   tp={tp}
@@ -430,6 +480,7 @@ export function ProductOrdersTable({
           )}
         </div>
       )}
+      <ToastViewport toast={toast} onDismiss={dismiss} />
     </div>
   );
 }

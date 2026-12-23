@@ -10,7 +10,8 @@ import { useToast, ToastViewport } from "@/components/shared/toast";
 import { changePassword } from "@/lib/actions/profile";
 import { deleteAccount } from "@/lib/actions/account-settings";
 import { createClient } from "@/lib/supabase/client";
-import { clearOfflineFavorites } from "@/lib/offline/favorites-store";
+import { clearPreviousUserData } from "@/lib/offline/private-data";
+import { expectLocalSignOut } from "@/lib/offline/session-watch";
 import type { Locale } from "@/lib/i18n/config";
 
 /** Everything account-security-related, consolidated from what used to be
@@ -140,8 +141,9 @@ function SignOutAllDevicesButton({ locale }: { locale: Locale }) {
       // scope: "global" revokes every refresh token for this user, not just
       // the current browser's session — the "sign out all devices" case
       // regular sign-out (scope: "local", the default) doesn't cover.
+      expectLocalSignOut();
       await createClient().auth.signOut({ scope: "global" });
-      await clearOfflineFavorites();
+      await clearPreviousUserData();
       router.push(`/${locale}`);
       router.refresh();
     });
@@ -178,8 +180,9 @@ function DeleteAccountSection({
         return;
       }
       showToast("success", t("accountDeletedToast"));
+      expectLocalSignOut();
       await createClient().auth.signOut();
-      await clearOfflineFavorites();
+      await clearPreviousUserData();
       router.push(`/${locale}`);
       router.refresh();
     });

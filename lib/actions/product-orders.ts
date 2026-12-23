@@ -7,6 +7,24 @@ import { assertCanManageListing } from "@/lib/actions/business";
 import { isLocale } from "@/lib/i18n/config";
 import { orderGuardMessage } from "@/lib/i18n/order-guard-messages";
 import type { OrderableListingType, ProductOrderStatus } from "@/types";
+import { classifyOrderUpdateError, type OrderDeleteResult, type OrderStatusUpdateResult } from "@/lib/utils/order-status-error";
+import { listingAccessFailureOf } from "@/lib/auth/listing-access-error";
+import { explainOrderRefusal } from "@/lib/orders/refusal";
+import { readMultiBranch } from "@/lib/data/branches";
+import { withTimeout } from "@/lib/utils/with-timeout";
+import { runWithDeadline } from "@/lib/orders/deadline";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORDER_STATUSES: ProductOrderStatus[] = ["pending", "confirmed", "preparing", "ready", "out_for_delivery", "completed", "cancelled"];
+/** Below the hosting platform's function limit, so the person gets an answer instead of a dead request. */
+const ORDER_ACTION_DEADLINE_MS = 15_000;
+const TIMED_OUT = "__order_action_timed_out__" as const;
+
+/** assertCanManageListing refusal → status-change code ("try again" vs "sign in" vs "not allowed"). */
+function accessFailureCode(e: unknown): "signed_out" | "unavailable" | "not_authorized" {
+  const kind = listingAccessFailureOf(e);
+  return kind === "signed_out" ? "signed_out" : kind === "unavailable" ? "unavailable" : "not_authorized";
+}
 
 /** What the client actually sends for one selected product option — just
  * the key and the raw value. Everything else (label, valueLabel, price) is
@@ -160,19 +178,51 @@ export async function updateProductOrderStatus(
   listingId: string,
   status: ProductOrderStatus,
   revalidatePaths: string[]
-): Promise<{ ok: boolean; error?: string }> {
-  const supabase = await assertCanManageListing(listingType, listingId, "orders_manage");
+): Promise<OrderStatusUpdateResult> {
+  if (!ORDER_STATUSES.includes(status) || !UUID.test(orderId) || !UUID.test(listingId)) return { ok: false, code: "invalid" };
 
-  const { error } = await supabase
-    .from("product_orders")
-    .update({ status, updated_at: new Date().toISOString() } as never)
-    .eq("id", orderId)
-    .eq("listing_id", listingId);
+  // Never throw back into the browser: a thrown server action leaves the
+  // caller with no message at all (the status dropdown just snaps back).
+  // A deadline: if Supabase does not answer in time, say so ("could not
+  // confirm") instead of hanging until the hosting platform kills the request.
+  const controller = new AbortController();
+  const outcome = await withTimeout(
+    (async (): Promise<OrderStatusUpdateResult> => {
+      let supabase: Awaited<ReturnType<typeof assertCanManageListing>>;
+      try {
+        supabase = await assertCanManageListing(listingType, listingId, "orders_manage");
+      } catch (e) {
+        return { ok: false, code: accessFailureCode(e) };
+      }
 
-  if (error) return { ok: false, error: error.message };
+      // RETURNING the id is what proves the row really changed: when RLS filters
+      // the row out (e.g. a multi-branch business, where only the platform owner,
+      // the supervisor or that branch's team may change orders), PostgREST
+      // updates 0 rows and reports no error — previously reported as success.
+      const { data, error, status: httpStatus } = await supabase
+        .from("product_orders")
+        .update({ status, updated_at: new Date().toISOString() } as never)
+        .eq("id", orderId)
+        .eq("listing_type", listingType)
+        .eq("listing_id", listingId)
+        .select("id")
+        .abortSignal(controller.signal);
 
-  for (const path of revalidatePaths) revalidatePath(path);
-  return { ok: true };
+      // Refusal reason from the order's facts (returns), text only as fallback — lib/orders/refusal.ts
+      if (error) return { ok: false, code: await explainOrderRefusal(supabase as never, orderId, status, null, error, httpStatus), detail: error.message };
+      if (!data || data.length === 0) return { ok: false, code: "not_saved" };
+      return { ok: true };
+    })(),
+    ORDER_ACTION_DEADLINE_MS,
+    TIMED_OUT
+  );
+
+  if (outcome === TIMED_OUT) {
+    controller.abort();
+    return { ok: false, code: "unavailable", detail: "timeout" };
+  }
+  if (outcome.ok) for (const path of revalidatePaths) revalidatePath(path);
+  return outcome;
 }
 
 /**
@@ -223,21 +273,118 @@ export async function deleteProductOrder(
   listingType: OrderableListingType,
   listingId: string,
   revalidatePaths: string[]
-): Promise<{ ok: boolean; error?: string }> {
-  const supabase = await assertCanManageListing(listingType, listingId, "orders_manage");
+): Promise<OrderDeleteResult> {
+  if (!UUID.test(orderId) || !UUID.test(listingId)) return { ok: false, code: "failed" };
 
-  const { data, error } = await supabase
-    .from("product_orders")
-    .delete()
-    .eq("id", orderId)
-    .eq("listing_type", listingType)
-    .eq("listing_id", listingId)
-    .in("status", ["completed", "cancelled"])
-    .select("id");
+  // Deadline + abort like the status changes; if the DELETE was sent but no answer came back, the
+  // order's real state is read before anything is reported (an aborted request may still have run).
+  const run = await runWithDeadline(DELETE_DEADLINE_MS, async ({ signal, markWriteSent }): Promise<OrderDeleteResult | typeof DELETE_UNANSWERED> => {
+    try {
+      let supabase: Awaited<ReturnType<typeof assertCanManageListing>>;
+      try {
+        supabase = await assertCanManageListing(listingType, listingId, "orders_manage");
+      } catch (e) {
+        const code = accessFailureCode(e);
+        return { ok: false, code: code === "unavailable" || code === "signed_out" ? code : "not_authorized" };
+      }
 
-  if (error) return { ok: false, error: error.message };
-  if (!data || data.length === 0) return { ok: false, error: "Only completed or cancelled orders can be deleted." };
+      // Businesses with branches keep every order as a record: the database refuses the delete for
+      // everyone ("Branch isolation: no order deletion", 20261204000001) by filtering the row out —
+      // 0 rows, no error. Say so up front instead of the old "Only completed or cancelled orders…".
+      const multiBranch = await readMultiBranch(listingType, listingId);
+      if (multiBranch === "yes") return { ok: false, code: "kept_record" };
+      if (multiBranch === "unknown") return { ok: false, code: "unavailable" }; // nothing was sent
 
-  for (const path of revalidatePaths) revalidatePath(path);
-  return { ok: true };
+      // Idempotent + no pointless write: already gone (an earlier attempt went through) → done;
+      // still active → not deletable.
+      const before = await readOrderForDelete(supabase, orderId, listingType, listingId, signal);
+      if (before === "gone") return { ok: true };
+      if (before === "active") return { ok: false, code: "not_finished" };
+      if (before === "unknown") return { ok: false, code: "unavailable" };
+
+      markWriteSent();
+      const { data, error, status: httpStatus } = await supabase
+        .from("product_orders")
+        .delete()
+        .eq("id", orderId)
+        .eq("listing_type", listingType)
+        .eq("listing_id", listingId)
+        .in("status", ["completed", "cancelled"])
+        .select("id")
+        .abortSignal(signal);
+
+      if (error) {
+        const code = classifyOrderUpdateError(error, httpStatus);
+        if (code === "unavailable") return DELETE_UNANSWERED; // sent, answer lost: may have been applied
+        return { ok: false, code: code === "not_authorized" ? code : "failed", detail: error.message };
+      }
+      if (!data || data.length === 0) {
+        // Why nothing was deleted: gone meanwhile (done), became active, or not allowed any more.
+        const after = await readOrderForDelete(supabase, orderId, listingType, listingId, signal);
+        return after === "gone" ? { ok: true } : { ok: false, code: after === "active" ? "not_finished" : "not_saved" };
+      }
+      return { ok: true };
+    } catch {
+      return DELETE_UNANSWERED; // whether the DELETE went out is known from markWriteSent — decided below
+    }
+  });
+
+  let result: OrderDeleteResult;
+  if (run.finished && run.value !== DELETE_UNANSWERED) result = run.value;
+  else if (!run.writeSent) result = { ok: false, code: "unavailable" }; // nothing was sent: certainly not deleted
+  else {
+    const now = await verifyOrderDeletion(orderId, listingType, listingId);
+    result = now === "done" ? { ok: true } : now === "not_done" ? { ok: false, code: "unavailable" } : { ok: false, code: "unconfirmed" };
+  }
+  if (result.ok) for (const path of revalidatePaths) revalidatePath(path);
+  return result;
+}
+
+/** Below the hosting platform's function limit, leaving room for one verification read. */
+const DELETE_DEADLINE_MS = 11_000;
+const VERIFY_DEADLINE_MS = 3_000;
+const DELETE_UNANSWERED = "__delete_unanswered__" as const;
+
+type DeleteState = "gone" | "active" | "deletable" | "unknown";
+
+async function readOrderForDelete(
+  supabase: Awaited<ReturnType<typeof assertCanManageListing>>,
+  orderId: string,
+  listingType: OrderableListingType,
+  listingId: string,
+  signal?: AbortSignal
+): Promise<DeleteState> {
+  let query = supabase.from("product_orders").select("status").eq("id", orderId).eq("listing_type", listingType).eq("listing_id", listingId);
+  if (signal) query = query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle();
+  if (error) return "unknown";
+  if (!data) return "gone";
+  const status = (data as { status: string }).status;
+  return status === "completed" || status === "cancelled" ? "deletable" : "active";
+}
+
+async function verifyOrderDeletion(orderId: string, listingType: OrderableListingType, listingId: string): Promise<"done" | "not_done" | "unknown"> {
+  const check = await runWithDeadline(VERIFY_DEADLINE_MS, async ({ signal }) => {
+    try {
+      const supabase = await assertCanManageListing(listingType, listingId, "orders_manage");
+      const state = await readOrderForDelete(supabase, orderId, listingType, listingId, signal);
+      return state === "gone" ? "done" : state === "unknown" ? "unknown" : "not_done";
+    } catch {
+      return "unknown" as const;
+    }
+  });
+  return check.finished ? check.value : "unknown";
+}
+
+/**
+ * Whether an order is really gone — for the screen to settle an UNKNOWN delete before it allows
+ * another attempt. Same access check as the delete itself; "unknown" when it cannot be read.
+ */
+export async function getProductOrderDeletion(
+  orderId: string,
+  listingType: OrderableListingType,
+  listingId: string
+): Promise<"done" | "not_done" | "unknown"> {
+  if (!UUID.test(orderId) || !UUID.test(listingId)) return "unknown";
+  return verifyOrderDeletion(orderId, listingType, listingId);
 }

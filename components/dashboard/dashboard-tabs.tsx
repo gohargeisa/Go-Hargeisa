@@ -27,6 +27,8 @@ import { ProfilePanel } from "@/components/dashboard/profile-panel";
 import { SettingsPanel } from "@/components/dashboard/settings-panel";
 import { SecurityPanel } from "@/components/dashboard/security-panel";
 import { NotificationList } from "@/components/shared/notification-list";
+import { LoadFailed } from "@/components/shared/load-failed";
+import { useUnreadNotificationCount } from "@/lib/hooks/use-live-notifications";
 import type { SavedTrip } from "@/lib/data/saved-trips";
 import type { MyReview } from "@/lib/data/reviews";
 import type { OwnedListing, OwnedListingMessage, MyAppointment } from "@/lib/data/business";
@@ -34,6 +36,7 @@ import { serviceHref } from "@/lib/utils/service-categories";
 import type { Booking, Notification, PurchaseRequest, EventRequest } from "@/types";
 import type { CustomerProductOrder } from "@/lib/data/product-orders";
 import type { CustomerTableReservation } from "@/lib/data/reservations";
+import type { LoadResult } from "@/lib/data/load-result";
 
 export type FavoriteEntry = { kind: "hotel" | "restaurant" | "cafe" | "attraction" | "service"; item: { id: string; slug: string; name: string; address: string; coverImage: string; rating: number; reviewCount: number; categorySlug?: string } };
 const hrefKind: Partial<Record<FavoriteEntry["kind"], string>> = { hotel: "hotels", restaurant: "restaurants", cafe: "cafes", attraction: "attractions" };
@@ -70,18 +73,23 @@ function isTabKey(value: string | null): value is TabKey {
 }
 
 export function DashboardTabs({
-  locale, userId, email, favorites, trips, bookings, appointments, reviews, notifications, unreadNotifications, userName, avatarUrl,
+  locale, userId, email, favorites, trips, bookings, appointments, reviews, notifications, unreadNotifications, notificationsFailed, profileLoaded, userName, avatarUrl,
   phone, bio, hasPassword, memberSince, notifyActivity, notifyMarketing, notifyInApp, notifyCategories,
   ownedListings, messages, unreadMessages, purchaseRequests, eventRequests, productOrders, tableReservations, supportSlot,
 }: {
   locale: Locale; userId: string; email: string; favorites: FavoriteEntry[]; trips: SavedTrip[];
   bookings: Booking[]; appointments: MyAppointment[]; reviews: MyReview[]; notifications: Notification[]; unreadNotifications: number;
+  /** The notifications could not be loaded (the two props above are then placeholders). */
+  notificationsFailed: boolean;
+  /** false = the profile row could not be read: phone, bio, preferences below are placeholders, so
+   * nothing that could be saved over the real values is shown. */
+  profileLoaded: boolean;
   userName: string; avatarUrl: string;
   phone: string; bio: string; hasPassword: boolean; memberSince: string;
   notifyActivity: boolean; notifyMarketing: boolean; notifyInApp: boolean; notifyCategories: Record<string, boolean>;
   ownedListings: OwnedListing[]; messages: OwnedListingMessage[]; unreadMessages: number;
   purchaseRequests: PurchaseRequest[]; eventRequests: EventRequest[];
-  productOrders: CustomerProductOrder[]; tableReservations: CustomerTableReservation[];
+  productOrders: LoadResult<CustomerProductOrder[]>; tableReservations: LoadResult<CustomerTableReservation[]>;
   /** SupportCard is a Server Component (reads next-intl/server + owner
    * profile) — rendered once in the server page and passed down here rather
    * than reimplemented as a client-safe duplicate. */
@@ -129,8 +137,10 @@ export function DashboardTabs({
     notifications: t("tabNotifications"),
     support: t("navSupport"),
   };
+  const liveUnreadNotifications = useUnreadNotificationCount(userId, unreadNotifications);
   const badges: Partial<Record<TabKey, number>> = {
-    notifications: unreadNotifications,
+    // live: follows the shared store (header bells + list) once it has loaded for this user
+    notifications: liveUnreadNotifications,
     messages: unreadMessages,
   };
 
@@ -147,7 +157,7 @@ export function DashboardTabs({
     { key: "favorites", label: t("statsSavedPlaces"), value: favorites.length, icon: Heart, tone: "text-rose-500 bg-rose-500/10", onClick: () => selectTab("favorites") },
     { key: "trips", label: t("statsPlannedTrips"), value: trips.length, icon: MapIcon, tone: "text-primary bg-primary/10", onClick: () => selectTab("trips") },
     { key: "bookings", label: t("tabBookings"), value: bookings.length, icon: BedDouble, tone: "text-accent-700 bg-accent/10", onClick: () => selectTab("bookings") },
-    { key: "orders", label: t("tabOrders"), value: productOrders.length + tableReservations.length, icon: ShoppingBag, tone: "text-primary bg-primary/10", onClick: () => selectTab("orders") },
+    { key: "orders", label: t("tabOrders"), value: productOrders.ok && tableReservations.ok ? productOrders.data.length + tableReservations.data.length : null, icon: ShoppingBag, tone: "text-primary bg-primary/10", onClick: () => selectTab("orders") },
     { key: "reviews", label: t("statsLocalReviews"), value: reviews.length, icon: Star, tone: "text-secondary-700 bg-secondary/15", onClick: () => selectTab("reviews") },
   ];
 
@@ -169,7 +179,8 @@ export function DashboardTabs({
           {active === "requests" && <MyRequestsPanel locale={locale} purchaseRequests={purchaseRequests} eventRequests={eventRequests} />}
           {active === "reviews" && <ReviewsPanel locale={locale} reviews={reviews} />}
           {active === "messages" && <MessagesPanel locale={locale} messages={messages} hasBusinesses={ownedListings.length > 0} />}
-          {active === "profile" && (
+          {active === "profile" && !profileLoaded && <LoadFailed what="profile" />}
+          {active === "profile" && profileLoaded && (
             <ProfilePanel
               locale={locale}
               userId={userId}
@@ -186,6 +197,7 @@ export function DashboardTabs({
               email={email}
               memberSince={memberSince}
               hasPassword={hasPassword}
+              preferencesLoaded={profileLoaded}
               initialNotifyActivity={notifyActivity}
               initialNotifyMarketing={notifyMarketing}
               initialNotifyInApp={notifyInApp}
@@ -195,7 +207,7 @@ export function DashboardTabs({
           {active === "security" && <SecurityPanel locale={locale} hasPassword={hasPassword} />}
           {active === "notifications" && <div>
             <div className="mb-6 flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-700">{t("notificationsEyebrow")}</p><h2 className="mt-1 font-display text-2xl font-semibold">{t("notificationsTitle")}</h2></div><Bell size={22} className="text-primary" /></div>
-            <NotificationList locale={locale} initialItems={notifications} initialUnread={unreadNotifications} />
+            <NotificationList locale={locale} userId={userId} initialItems={notifications} initialUnread={unreadNotifications} loadFailed={notificationsFailed} />
           </div>}
           {active === "support" && supportSlot}
         </m.div>

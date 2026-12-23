@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useFormatter } from "next-intl";
 import { Bell, Check, CheckCheck, Loader2, Sparkles, Trash2 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { useLiveNotifications } from "@/lib/hooks/use-live-notifications";
-import { getNotificationText } from "@/lib/utils/notification-text";
+import { getNotificationText, getNotificationTextDir } from "@/lib/utils/notification-text";
+import { formatRelativeTime } from "@/lib/i18n/format-relative-time";
 import { EmptyState } from "@/components/shared/empty-state";
+import { LoadFailed } from "@/components/shared/load-failed";
 import type { Notification } from "@/types";
 
 /**
@@ -18,12 +20,18 @@ import type { Notification } from "@/types";
  */
 export function NotificationList({
   locale,
+  userId,
   initialItems,
   initialUnread,
+  loadFailed = false,
 }: {
   locale: Locale;
+  /** Whose server-rendered page this is — the shared store only adopts it for that user. */
+  userId: string;
   initialItems: Notification[];
   initialUnread: number;
+  /** The server could not read the list: `initialItems` / `initialUnread` mean nothing. */
+  loadFailed?: boolean;
 }) {
   const t = useTranslations("notifications");
   const format = useFormatter();
@@ -35,10 +43,15 @@ export function NotificationList({
   // every other clock-dependent value in this codebase (open-status-badge.tsx).
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  const { items, unreadCount, markOneRead, markAllRead, deleteOne, loadMore, hasMore, isLoadingMore } = useLiveNotifications(
-    initialItems,
-    initialUnread
+  // Same shared store as the header bells: reading or deleting here updates their badge at once.
+  // A failed read is no seed: whatever the store loads by itself (header bell) then replaces the message.
+  const seed = useMemo(
+    () => (loadFailed ? null : { userId, items: initialItems, unread: initialUnread }),
+    [loadFailed, userId, initialItems, initialUnread],
   );
+  const { loaded, items, unreadCount, markOneRead, markAllRead, deleteOne, loadMore, hasMore, isLoadingMore } = useLiveNotifications({ seed });
+
+  if (loadFailed && !loaded) return <LoadFailed what="notifications" />;
 
   if (items.length === 0) {
     return <EmptyState icon={Sparkles} title={t("emptyTitle")} description={t("emptyDescription")} />;
@@ -65,6 +78,7 @@ export function NotificationList({
       <div className="divide-y divide-ink/5 dark:divide-white/5">
         {items.map((n) => {
           const { title, body, href } = getNotificationText(t, locale, n);
+          const { titleDir, bodyDir } = getNotificationTextDir(n);
           return (
             <div
               key={n.id}
@@ -88,10 +102,16 @@ export function NotificationList({
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{title}</p>
-                {body && <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">{body}</p>}
+                {/* Same rule as the bell (getNotificationTextDir): dir="auto" only on user-written
+                    content; alignment stays on the page's side. */}
+                <p dir={titleDir} className={`text-sm font-semibold${titleDir ? " text-left rtl:text-right" : ""}`}>{title}</p>
+                {body && (
+                  <p dir={bodyDir} className={`mt-1 text-sm text-ink/60 dark:text-sand/60${bodyDir ? " text-left rtl:text-right" : ""}`}>
+                    {body}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs text-ink/35 dark:text-sand/35">
-                  {mounted ? format.relativeTime(new Date(n.createdAt)) : " "}
+                  {mounted ? formatRelativeTime(format, locale, n.createdAt) : " "}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">

@@ -8,6 +8,8 @@ import { formatNumber } from "@/lib/i18n/format-number";
 import { branchName, type PartnerBranch } from "@/lib/branches/types";
 import { CentralNav } from "@/components/branches/central-nav";
 import { LoyaltyCounterStaff, type CounterStaffRow } from "@/components/branches/loyalty-counter-staff";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Loyalty", robots: { index: false, follow: false } };
@@ -33,7 +35,10 @@ interface Metrics {
 export default async function CentralLoyaltyPage({ params: { locale }, searchParams }: { params: { locale: Locale }; searchParams: { as?: string } }) {
   const m = (k: Parameters<typeof branchConsoleText>[0], v?: Record<string, string | number>) => branchConsoleText(k, locale, v);
   const path = `/${locale}/branches/loyalty`;
-  const { scope, preview, query } = await resolveCentralPage(locale, path, searchParams.as);
+  const central = await resolveCentralPage(locale, path, searchParams.as);
+  if (central === "unavailable") return <InlineAuthUnavailable locale={locale} />;
+  if (!central) return <InlineNotFound locale={locale} />;
+  const { scope, preview, query } = central;
   const nameOf = (b: PartnerBranch) => branchName({ name: b.name, nameAr: b.nameAr, nameSo: b.nameSo, label: b.cityLabel }, locale);
 
   type Section = { programId: string; programName: string; branches: PartnerBranch[]; metrics: Metrics | null; perBranch: Map<string, { purchases: number; points: number; redemptions: number }>; staff: CounterStaffRow[] };

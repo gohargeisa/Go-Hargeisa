@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import Link from "next/link";
+import { Clock } from "lucide-react";
 import type { Locale } from "@/lib/i18n/config";
 import { requirePlatformPermission } from "@/lib/supabase/guards";
 import { createClient } from "@/lib/supabase/server";
@@ -54,6 +56,7 @@ interface RawRow {
 export default async function AdminPartnersPage({ params: { locale } }: { params: { locale: Locale } }) {
   await requirePlatformPermission(locale, `/${locale}/admin/partners`, "partners_view");
   const t = await getTranslations({ locale, namespace: "admin" });
+  const tc = await getTranslations({ locale, namespace: "partnerContactAdmin" });
 
   const supabase = await createClient();
 
@@ -162,6 +165,14 @@ export default async function AdminPartnersPage({ params: { locale } }: { params
       <div>
         <h1 className="font-display text-2xl font-semibold">{t("partnersTitle")}</h1>
         <p className="mt-1 text-sm text-ink/60 dark:text-sand/60">{t("partnersSubtitle")}</p>
+        {/* Universal partner contact & working-hours management (every partner, one screen). */}
+        <Link
+          href={`/${locale}/admin/partners/contact`}
+          className="mt-4 inline-flex items-center gap-2 rounded-full border border-primary/30 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+          data-testid="partner-contact-admin-link"
+        >
+          <Clock size={15} aria-hidden="true" /> {tc("title")}
+        </Link>
       </div>
 
       <div className="mt-8">

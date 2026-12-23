@@ -6,9 +6,18 @@ import { createClient } from "@/lib/supabase/server";
 const BIO_MAX_LENGTH = 280;
 const PHONE_PATTERN = /^[+\d][\d\s()-]{5,19}$/;
 
+/** Only the fields the person actually changed. An absent field is NOT touched in the database;
+ * an empty string is a deliberate "clear this". */
+export interface ProfileChanges {
+  fullName?: string;
+  avatarUrl?: string;
+  phone?: string;
+  bio?: string;
+}
+
 export async function updateProfile(
   locale: string,
-  input: { fullName: string; avatarUrl: string; phone: string; bio: string }
+  input: ProfileChanges
 ): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
   const {
@@ -16,14 +25,21 @@ export async function updateProfile(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
-  const fullName = input.fullName.trim();
-  const phone = input.phone.trim();
-  const bio = input.bio.trim();
+  const fullName = input.fullName?.trim();
+  const phone = input.phone?.trim();
+  const bio = input.bio?.trim();
 
-  if (!fullName) return { ok: false, error: "Name can't be empty." };
-  if (fullName.length > 100) return { ok: false, error: "Name must be 100 characters or fewer." };
+  if (fullName === "") return { ok: false, error: "Name can't be empty." };
+  if (fullName && fullName.length > 100) return { ok: false, error: "Name must be 100 characters or fewer." };
   if (phone && !PHONE_PATTERN.test(phone)) return { ok: false, error: "Enter a valid phone number." };
-  if (bio.length > BIO_MAX_LENGTH) return { ok: false, error: `Bio must be ${BIO_MAX_LENGTH} characters or fewer.` };
+  if (bio && bio.length > BIO_MAX_LENGTH) return { ok: false, error: `Bio must be ${BIO_MAX_LENGTH} characters or fewer.` };
+
+  const changes: { full_name?: string; avatar_url?: string | null; phone?: string | null; bio?: string | null } = {};
+  if (fullName !== undefined) changes.full_name = fullName;
+  if (input.avatarUrl !== undefined) changes.avatar_url = input.avatarUrl || null;
+  if (phone !== undefined) changes.phone = phone || null;
+  if (bio !== undefined) changes.bio = bio || null;
+  if (Object.keys(changes).length === 0) return { ok: true }; // nothing changed: nothing written
 
   // .update() alone returns no error when RLS silently blocks the write —
   // it just affects zero rows and looks identical to success. .select()
@@ -31,12 +47,7 @@ export async function updateProfile(
   // loudly instead of letting a no-op show a false "Profile updated" toast.
   const { data, error } = await supabase
     .from("profiles")
-    .update({
-      full_name: fullName,
-      avatar_url: input.avatarUrl || null,
-      phone: phone || null,
-      bio: bio || null,
-    })
+    .update(changes)
     .eq("id", user.id)
     .select("id")
     .single();

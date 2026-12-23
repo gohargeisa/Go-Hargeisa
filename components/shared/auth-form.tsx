@@ -8,6 +8,7 @@ import { Loader2, Eye, EyeOff, Check, X } from "lucide-react";
 import { PrimaryButton } from "@/components/shared/buttons";
 import type { Locale } from "@/lib/i18n/config";
 import { defaultPostLoginPath } from "@/lib/utils/post-login-redirect";
+import { safeNextPath } from "@/lib/auth/safe-next";
 
 /** Looks up the just-signed-in user's role and resolves it to a landing
  * path via defaultPostLoginPath — falls back to the plain /dashboard path
@@ -59,7 +60,7 @@ export function AuthForm({ mode, locale }: { mode: "login" | "register"; locale:
   // destination is always honored as-is. Otherwise (a plain, direct visit
   // to /auth/login) the post-sign-in destination is resolved by role once
   // the session is known, via defaultPostLoginPath below.
-  const explicitNext = requestedNext?.startsWith(`/${locale}/`) ? requestedNext : null;
+  const explicitNext = safeNextPath(locale, requestedNext);
 
   const passwordRequirements = [
     { label: t("reqLength"), check: (p: string) => p.length >= 8 },

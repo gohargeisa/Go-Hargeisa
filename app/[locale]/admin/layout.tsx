@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { requireAdminAreaAccess } from "@/lib/supabase/guards";
+import { isAuthUnavailable } from "@/lib/auth/unavailable-error";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -25,7 +27,18 @@ export default async function AdminLayout({
   // business_owner OR a team member with ANY active platform permission)
   // so nobody legitimate gets bounced before their own page's stricter
   // check ever runs.
-  await requireAdminAreaAccess(locale, `/${locale}/admin`);
+  // A role read that could not be answered is RENDERED as "could not verify" here, not thrown: thrown
+  // before the loading shell is sent, it crashed production builds (React #310, see InlineAuthUnavailable).
+  try {
+    await requireAdminAreaAccess(locale, `/${locale}/admin`);
+  } catch (error) {
+    if (!isAuthUnavailable(error)) throw error;
+    return (
+      <div className="pt-[calc(env(safe-area-inset-top)+5.5rem)]">
+        <InlineAuthUnavailable locale={locale} />
+      </div>
+    );
+  }
 
   // Deliberately lighter padding than the existing `container-px` every
   // admin page already wraps its own content in (px-5 md:px-8 lg:px-12) —

@@ -1,6 +1,5 @@
 import type { Database } from "@/types/database";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireListingsAccess } from "@/lib/supabase/guards";
@@ -11,6 +10,7 @@ import { getRestaurants } from "@/lib/data/restaurants";
 import { getCafes } from "@/lib/data/cafes";
 import { getUserDisplayInfo } from "@/lib/actions/claims";
 import type { MediaVideo, OpeningHoursGroup } from "@/types";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
 
 export const metadata: Metadata = { title: "Edit Hotel — Admin" };
 
@@ -40,7 +40,7 @@ export default async function EditHotelPage({
     .single();
 
   if (error || !data) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const hotel = data as unknown as Database["public"]["Tables"]["hotels"]["Row"];
@@ -49,7 +49,7 @@ export default async function EditHotelPage({
   // this on the actual write, but block the read here too so they can't
   // view another owner's listing details in the form.
   if (access?.role === "business_owner" && hotel.owner_id !== access.userId) {
-    notFound();
+    return <InlineNotFound locale={locale} />;
   }
 
   const [restaurants, cafes, { data: roomRows }] = await Promise.all([

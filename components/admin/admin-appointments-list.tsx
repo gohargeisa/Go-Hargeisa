@@ -1,7 +1,7 @@
 "use client";
 import { formatTime } from "@/lib/i18n/format-date";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { Download, Eye, Loader2, Search } from "lucide-react";
@@ -50,9 +50,9 @@ function AdminAppointmentDetailModal({ appointment, onClose }: { appointment: My
   const t = useTranslations("appointments");
   const ta = useTranslations("admin");
   const locale = useLocale();
-  const rows: [string, string][] = [
+  const rows: [string, ReactNode][] = [
     [t("patientName"), appointment.patientName],
-    [t("phone"), appointment.patientPhone],
+    [t("phone"), <bdi key="phone" dir="ltr">{appointment.patientPhone}</bdi>],
     [t("doctorLabel"), appointment.doctorName || "—"],
   ];
   if (appointment.hospitalName) rows.push([ta("bookingsColHotel"), appointment.hospitalName]);

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import type { Locale } from "@/lib/i18n/config";
 import type { OrderableListingType } from "@/types";
 import { requireUser } from "@/lib/supabase/guards";
@@ -19,6 +18,10 @@ import { BranchCatalogManager } from "@/components/branches/branch-catalog-manag
 import { BranchStaffManager } from "@/components/branches/branch-staff-manager";
 import { BranchOperationsForm } from "@/components/branches/branch-operations-form";
 import type { ProductOrder } from "@/types";
+import { isAccessCheckUnavailable } from "@/lib/utils/supabase-errors";
+import { InlineNotFound } from "@/components/shared/inline-not-found";
+import { InlineAuthUnavailable } from "@/components/shared/inline-auth-unavailable";
+import { AUTH_UNAVAILABLE, unlessUnavailable } from "@/lib/auth/unavailable-error";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Branch dashboard", robots: { index: false, follow: false } };
@@ -59,22 +62,29 @@ export default async function BranchDashboardPage({
   if (preview) {
     const found = preview.branches.find((b) => b.id === branchId);
     const r = found ? previewRole(preview.persona, found) : null;
-    if (!found || !r) notFound();
+    if (!found || !r) return <InlineNotFound locale={locale} />;
     branch = found;
     role = r;
     siblings = preview.branches.filter((b) => previewRole(preview.persona, b));
   } else {
     const user = await requireUser(locale, path);
-    if (!user) notFound();
+    if (!user) return <InlineNotFound locale={locale} />;
     userId = user.id;
-    const r = await getBranchRole(branchId);
-    if (!r) notFound();
+    // A role read that could not be answered is shown as "could not verify", rendered here: thrown,
+    // it crashed production builds (see InlineAuthUnavailable). A real "no role" stays not-found.
+    const r = await unlessUnavailable(getBranchRole(branchId));
+    if (r === AUTH_UNAVAILABLE) return <InlineAuthUnavailable locale={locale} />;
+    if (!r) return <InlineNotFound locale={locale} />;
     role = r;
     const supabase = await createClient();
-    const { data } = await supabase.from("partner_branches" as never).select("*").eq("id", branchId).single();
-    if (!data) notFound();
+    const { data, error, status } = await supabase.from("partner_branches" as never).select("*").eq("id", branchId).single();
+    // Could not read it (network, busy, expired token) is not "does not exist": message + retry.
+    if (isAccessCheckUnavailable(error, status)) return <InlineAuthUnavailable locale={locale} />;
+    if (!data) return <InlineNotFound locale={locale} />;
     branch = mapBranchRow(data as unknown as Parameters<typeof mapBranchRow>[0]);
-    siblings = (await getMyAccessibleBranches()).map((a) => a.branch);
+    const access = await unlessUnavailable(getMyAccessibleBranches());
+    if (access === AUTH_UNAVAILABLE) return <InlineAuthUnavailable locale={locale} />;
+    siblings = access.map((a) => a.branch);
   }
 
   const tabs = tabsFor(role);

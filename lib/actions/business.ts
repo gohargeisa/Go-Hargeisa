@@ -7,7 +7,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/send";
 import { reviewReplyEmail } from "@/lib/email/templates";
 import { getAccessibleListings, ACTIVE_BUSINESS_COOKIE } from "@/lib/data/business";
-import { hasBusinessGrantPermission } from "@/lib/data/access-control";
+import { hasBusinessGrantPermission, readBusinessGrantPermission } from "@/lib/data/access-control";
+import { LISTING_ACCESS_MESSAGES, listingAccessError } from "@/lib/auth/listing-access-error";
+import { isTransientAuthError, isAccessCheckUnavailable } from "@/lib/utils/supabase-errors";
 import { listingKey } from "@/lib/utils/listing-key";
 import type { Locale } from "@/lib/i18n/config";
 import type { BookingStatus, BusinessListingType, BusinessPermissionKey } from "@/types";
@@ -44,28 +46,36 @@ const LISTING_TABLE: Record<BusinessListingType, "hotels" | "restaurants" | "caf
  * what a caller explicitly asked to check.
  */
 export async function assertCanManageListing(listingType: BusinessListingType, listingId: string, requiredPermission?: BusinessPermissionKey) {
+  // Every refusal is a ListingAccessError (an Error, same messages as before for "not signed in" /
+  // "not authorized"). A read that FAILED (network, Supabase slow) is "unavailable" instead of being
+  // mistaken for a missing role/ownership and reported as "Not authorized." (2026-12-21).
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not signed in.");
+  if (!user) throw listingAccessError(isTransientAuthError(authError) ? "unavailable" : "signed_out");
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  const { data: profile, error: profileError, status: profileStatus } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  if (profileError && isAccessCheckUnavailable(profileError, profileStatus)) throw listingAccessError("unavailable");
   const role = (profile as { role: string } | null)?.role;
 
   if (role === "owner") return supabase;
 
   if (role === "business_owner") {
     const table = LISTING_TABLE[listingType];
-    const { data: listing } = await supabase.from(table).select("owner_id").eq("id", listingId).single();
+    const { data: listing, error: listingError, status: listingStatus } = await supabase.from(table).select("owner_id").eq("id", listingId).single();
+    if (listingError && isAccessCheckUnavailable(listingError, listingStatus)) throw listingAccessError("unavailable");
     if ((listing as { owner_id: string | null } | null)?.owner_id === user.id) return supabase;
   }
 
-  if (requiredPermission && (await hasBusinessGrantPermission(user.id, listingType, listingId, requiredPermission))) {
-    return supabase;
+  if (requiredPermission) {
+    const grant = await readBusinessGrantPermission(user.id, listingType, listingId, requiredPermission);
+    if (grant === "allowed") return supabase;
+    if (grant === "unavailable") throw listingAccessError("unavailable");
   }
 
-  throw new Error("Not authorized.");
+  throw listingAccessError("forbidden");
 }
 
 /**
@@ -253,7 +263,8 @@ export async function setActiveBusiness(listingType: BusinessListingType, listin
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in." };
 
-  const listings = await getAccessibleListings(user.id);
+  const listings = await getAccessibleListings(user.id).catch(() => null);
+  if (!listings) return { ok: false, error: LISTING_ACCESS_MESSAGES.unavailable };
   const match = listings.find((l) => l.listingType === listingType && l.id === listingId && l.partnerStatus === "official");
   if (!match) return { ok: false, error: "Not authorized." };
 

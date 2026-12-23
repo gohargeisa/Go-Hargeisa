@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { toHeaderUser, type HeaderUser } from "@/lib/supabase/header-user";
+import { watchSession } from "@/lib/offline/session-watch";
+import { isPrivatePath } from "@/lib/auth/private-sections";
 
 export type { HeaderUser };
 
@@ -19,6 +22,10 @@ export type { HeaderUser };
  */
 export function useHeaderUser(initialUser: HeaderUser | null): { user: HeaderUser | null; loading: boolean } {
   const [user, setUser] = useState<HeaderUser | null>(initialUser);
+  const renderedSignedIn = useRef(initialUser !== null);
+  const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
@@ -55,8 +62,28 @@ export function useHeaderUser(initialUser: HeaderUser | null): { user: HeaderUse
       load();
     });
 
+    // The header is on every page, so this is where a change of person is noticed — also when no auth
+    // event says so (session expired or revoked, page restored from an offline copy).
+    const stopWatching = watchSession(supabase.auth, {
+      renderedSignedIn: renderedSignedIn.current,
+      onChange(userId, { startedHere }) {
+        if (!active) return;
+        setUser(null); // never the previous person's name, not even while the new one loads
+        if (userId !== null) void load();
+        // The page body was made for the previous person too, so the server is asked again. The tab
+        // where "Sign out" was pressed navigates by itself.
+        if (startedHere) return;
+        // A private page is loaded again in full: the server then sends the sign-in page with ?next=,
+        // or the new person's page. router.refresh() would show the sign-in page but keep the old
+        // address (Next.js 14.2 refresh after a redirect) and ask for the old page a second time.
+        if (isPrivatePath(window.location.pathname)) window.location.replace(window.location.href);
+        else routerRef.current.refresh();
+      },
+    });
+
     return () => {
       active = false;
+      stopWatching();
       subscription.unsubscribe();
     };
   }, []);

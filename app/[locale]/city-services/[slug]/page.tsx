@@ -66,6 +66,7 @@ import { PartnerHeroBanner } from "@/components/shared/partner/partner-hero-bann
 import { PinnacleStorefront } from "@/components/pinnacle/pinnacle-storefront";
 import { MobileBookingBar } from "@/components/shared/mobile-booking-bar";
 import { FlormarStorefront } from "@/components/flormar/flormar-storefront";
+import { getPublicPartnerContact } from "@/lib/data/partner-contact";
 import { computeFlormarBoundedViews } from "@/lib/utils/flormar-discovery";
 import { getEnabledLoyaltyProgramForListing } from "@/lib/data/loyalty";
 import { getPreviewEnabledLoyaltyProgram } from "@/lib/data/flormar-loyalty-preview-sample";
@@ -501,6 +502,9 @@ export default async function CityServiceDetailPage({
     // delivery, per-branch availability). Before the branches migration is
     // applied this returns the original static city list unchanged.
     const cartBranches = await getCartBranchesForListing("city_service", service.id, FLORMAR_BRANCHES);
+    // Contact Us dialog: this partner's saved public contact profile (universal partner
+    // contact system); null → the storefront derives it from this row's own columns.
+    const contactProfile = await getPublicPartnerContact("city_service", service.id);
     return (
       <PartnerThemeScope theme={partnerTheme}>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
@@ -516,6 +520,7 @@ export default async function CityServiceDetailPage({
           initialDiscoveryProducts={flormarViews.initialDiscoveryProducts}
           discoveryTotal={flormarViews.discoveryTotal}
           branches={cartBranches}
+          contactProfile={contactProfile ?? undefined}
           loyaltySlot={
             loyaltyProgram ? (
               <LoyaltyEntryCard

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import type { Locale } from "@/lib/i18n/config";
 import { requireAdmin } from "@/lib/supabase/guards";
-import { getUserNotifications, getUnreadNotificationCount } from "@/lib/actions/notifications";
+import { getNotificationSnapshot } from "@/lib/actions/notifications";
 import { NotificationList } from "@/components/shared/notification-list";
 
 export const metadata: Metadata = { title: "Notifications — Admin", robots: { index: false, follow: false } };
@@ -11,7 +11,9 @@ export default async function AdminNotificationsPage({ params: { locale } }: { p
   await requireAdmin(locale, `/${locale}/admin/notifications`);
   const t = await getTranslations({ locale, namespace: "admin" });
 
-  const [items, unread] = await Promise.all([getUserNotifications(20), getUnreadNotificationCount()]);
+  // One read for list + unread count (same moment, one auth check). null = it failed: the list says
+  // so (with a retry) instead of claiming there are no notifications.
+  const snapshot = await getNotificationSnapshot(20).catch(() => null);
 
   return (
     <section className="container-px mx-auto py-14">
@@ -20,7 +22,7 @@ export default async function AdminNotificationsPage({ params: { locale } }: { p
       </div>
 
       <div className="mt-8">
-        <NotificationList locale={locale} initialItems={items} initialUnread={unread} />
+        <NotificationList locale={locale} userId={snapshot?.userId ?? ""} initialItems={snapshot?.items ?? []} initialUnread={snapshot?.unread ?? 0} loadFailed={!snapshot} />
       </div>
     </section>
   );

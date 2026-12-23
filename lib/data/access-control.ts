@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { isAccessCheckUnavailable } from "@/lib/utils/supabase-errors";
 import { mapBusinessAccessGrant, mapTeamPlatformPermissions, mapHonoraryMember } from "./mappers";
 import type { BusinessListingType, BusinessPermissionKey, PlatformPermissionKey, BusinessAccessGrant, TeamPlatformPermissionsGrant, HonoraryMember } from "@/types";
 
@@ -18,8 +19,23 @@ export async function hasBusinessGrantPermission(
   listingId: string,
   permission: BusinessPermissionKey
 ): Promise<boolean> {
+  return (await readBusinessGrantPermission(userId, listingType, listingId, permission)) === "allowed";
+}
+
+/**
+ * Same check, but says when it could not be answered: "unavailable" = the read itself failed
+ * (network / Supabase slow), which hasBusinessGrantPermission() above treats as "no" — unchanged for
+ * its callers. assertCanManageListing uses this one so a failed read is reported as "try again",
+ * not as "not authorized".
+ */
+export async function readBusinessGrantPermission(
+  userId: string,
+  listingType: BusinessListingType,
+  listingId: string,
+  permission: BusinessPermissionKey
+): Promise<"allowed" | "denied" | "unavailable"> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error, status } = await supabase
     .from("business_access_grants")
     .select("permissions")
     .eq("user_id", userId)
@@ -27,8 +43,10 @@ export async function hasBusinessGrantPermission(
     .eq("listing_id", listingId)
     .eq("is_active", true)
     .maybeSingle();
+  // Only a failed READ is "unavailable"; any other error keeps the previous answer ("no").
+  if (error && isAccessCheckUnavailable(error, status)) return "unavailable";
   const permissions = (data?.permissions ?? {}) as Partial<Record<BusinessPermissionKey, boolean>>;
-  return permissions[permission] === true;
+  return permissions[permission] === true ? "allowed" : "denied";
 }
 
 /**
@@ -52,15 +70,21 @@ export async function hasAnyBusinessGrantPermission(userId: string, permission: 
  * guards (Partners, Content, Reports, Analytics, Requests) to let a team
  * member in without role = 'owner'. */
 export async function hasPlatformPermission(userId: string, permission: PlatformPermissionKey): Promise<boolean> {
+  return (await readPlatformPermission(userId, permission)) === "allowed";
+}
+
+/** Same check, with a failed read kept apart from "no" (see readBusinessGrantPermission). */
+export async function readPlatformPermission(userId: string, permission: PlatformPermissionKey): Promise<"allowed" | "denied" | "unavailable"> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error, status } = await supabase
     .from("team_platform_permissions")
     .select("permissions")
     .eq("user_id", userId)
     .eq("is_active", true)
     .maybeSingle();
+  if (error && isAccessCheckUnavailable(error, status)) return "unavailable";
   const permissions = (data?.permissions ?? {}) as Partial<Record<PlatformPermissionKey, boolean>>;
-  return permissions[permission] === true;
+  return permissions[permission] === true ? "allowed" : "denied";
 }
 
 /** Every grant a specific user holds (active or not — the Owner's team

@@ -6,7 +6,8 @@ import { BedDouble, Building2, MessageSquare, Bell, ArrowRight, type LucideIcon 
 export interface OverviewStat {
   key: string;
   label: string;
-  value: number;
+  /** null = could not be loaded: shown as "—", never as 0. */
+  value: number | null;
   icon: LucideIcon;
   tone: string;
   onClick: () => void;
@@ -45,7 +46,7 @@ export function OverviewPanel({
             <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${tone}`}>
               <Icon size={17} />
             </div>
-            <p className="mt-4 font-display text-2xl font-semibold">{value}</p>
+            <p className="mt-4 font-display text-2xl font-semibold">{value ?? "—"}</p>
             <p className="mt-1 flex items-center gap-1 text-sm text-ink/55 dark:text-sand/60">
               {label}
               <ArrowRight size={12} className="opacity-0 transition-opacity rtl:rotate-180 group-hover:opacity-100" aria-hidden="true" />

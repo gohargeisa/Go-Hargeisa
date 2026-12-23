@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
+import { getRequestAuth } from "@/lib/supabase/request-user";
 import { mapProductOrder } from "./mappers";
+import { loaded, loadFailed, type LoadResult } from "./load-result";
+import { businessNameOf, buildNameLookup, type WithBusinessName } from "./business-names";
 import type { ProductOrder, OrderableListingType } from "@/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -13,7 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 async function attachBusinessNames<T extends ProductOrder>(
   supabase: SupabaseClient,
   orders: T[]
-): Promise<(T & { businessName: string })[]> {
+): Promise<(T & WithBusinessName)[]> {
   const idsByType: Record<OrderableListingType, string[]> = { city_service: [], service: [], cafe: [], restaurant: [] };
   for (const o of orders) idsByType[o.listingType].push(o.listingId);
 
@@ -24,15 +27,12 @@ async function attachBusinessNames<T extends ProductOrder>(
     idsByType.restaurant.length ? supabase.from("restaurants").select("id, name").in("id", idsByType.restaurant) : { data: [] },
   ]);
 
-  const nameLookup = new Map<string, string>();
-  for (const rows of [cityServiceRows.data ?? [], serviceRows.data ?? [], cafeRows.data ?? [], restaurantRows.data ?? []]) {
-    for (const row of rows as { id: string; name: string }[]) nameLookup.set(row.id, row.name);
-  }
-
-  return orders.map((o) => ({ ...o, businessName: nameLookup.get(o.listingId) ?? "Removed listing" }));
+  const lookups = { city_service: cityServiceRows, service: serviceRows, cafe: cafeRows, restaurant: restaurantRows };
+  const nameLookup = buildNameLookup(lookups);
+  return orders.map((o) => ({ ...o, ...businessNameOf(nameLookup, o.listingType, o.listingId) }));
 }
 
-export type CustomerProductOrder = ProductOrder & { businessName: string };
+export type CustomerProductOrder = ProductOrder & WithBusinessName;
 
 /**
  * Every product order a signed-in customer has placed, newest first. Backed
@@ -43,12 +43,11 @@ export type CustomerProductOrder = ProductOrder & { businessName: string };
  * (platform admin) — without it a shopper who checks out through the
  * universal cart has no way to see or track the order they just placed.
  */
-export async function getMyProductOrders(): Promise<CustomerProductOrder[]> {
+export async function getMyProductOrders(): Promise<LoadResult<CustomerProductOrder[]>> {
+  const auth = await getRequestAuth();
+  if (auth.status !== "signed_in") return loadFailed("my product orders");
+  const { user } = auth;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return [];
 
   const { data, error } = await supabase
     .from("product_orders")
@@ -56,8 +55,8 @@ export async function getMyProductOrders(): Promise<CustomerProductOrder[]> {
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
-  if (error || !data?.length) return [];
-  return attachBusinessNames(supabase, data.map((row: any) => mapProductOrder(row)));
+  if (error || !data) return loadFailed("my product orders", error);
+  return loaded(await attachBusinessNames(supabase, data.map((row: any) => mapProductOrder(row))));
 }
 
 /**
@@ -69,7 +68,7 @@ export async function getMyProductOrders(): Promise<CustomerProductOrder[]> {
 export async function getProductOrdersForListing(
   listingType: OrderableListingType,
   listingId: string
-): Promise<ProductOrder[]> {
+): Promise<LoadResult<ProductOrder[]>> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("product_orders")
@@ -78,12 +77,16 @@ export async function getProductOrdersForListing(
     .eq("listing_id", listingId)
     .order("created_at", { ascending: false });
 
-  if (error) return [];
-  return (data ?? []).map((row: any) => mapProductOrder(row));
+  if (error || !data) return loadFailed("listing product orders", error);
+  return loaded(data.map((row: any) => mapProductOrder(row)));
 }
 
-export interface AdminProductOrder extends ProductOrder {
-  businessName: string;
+export interface AdminProductOrder extends ProductOrder, WithBusinessName {
+  /** The business has branches: its orders are kept as records and the database refuses deletion
+   * ("Branch isolation: no order deletion", 20261204000001) — the delete action is not offered. */
+  keptAsRecord: boolean;
+  /** Could not find out whether the business has branches: no status or delete action is offered. */
+  branchesUnknown?: boolean;
 }
 
 /**
@@ -95,14 +98,24 @@ export interface AdminProductOrder extends ProductOrder {
  * with owner_id = NULL (never claimed by a business) still shows up here —
  * this is the platform-wide backstop, not scoped by ownership at all.
  */
-export async function getAllProductOrdersForAdmin(): Promise<AdminProductOrder[]> {
+export async function getAllProductOrdersForAdmin(): Promise<LoadResult<AdminProductOrder[]>> {
   const supabase = await createClient();
   const { data: orders, error } = await supabase
     .from("product_orders")
     .select("*, order_items(*)")
     .order("created_at", { ascending: false });
 
-  if (error || !orders?.length) return [];
+  if (error || !orders) return loadFailed("admin product orders", error);
+  if (orders.length === 0) return loaded([]);
 
-  return attachBusinessNames(supabase, orders.map((row: any) => mapProductOrder(row)));
+  // Which of these businesses have branches (partner_branches is publicly readable). If this read
+  // fails, the list still shows but offers no actions (branchesUnknown). A missing table (migration
+  // not applied) is an answer: no business has branches.
+  const { data: branchRows, error: branchError } = await supabase.from("partner_branches" as never).select("listing_type, listing_id");
+  const withBranches = new Set(((branchRows ?? []) as { listing_type: string; listing_id: string }[]).map((b) => `${b.listing_type}:${b.listing_id}`));
+
+  const branchesUnknown = !!branchError && branchError.code !== "42P01" && branchError.code !== "PGRST205";
+
+  const named = await attachBusinessNames(supabase, orders.map((row: any) => mapProductOrder(row)));
+  return loaded(named.map((o) => ({ ...o, keptAsRecord: withBranches.has(`${o.listingType}:${o.listingId}`), branchesUnknown })));
 }

@@ -1,8 +1,16 @@
+import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/is-configured";
 import { toHeaderUser, type HeaderUser } from "@/lib/supabase/header-user";
-import { hasPlatformPermission } from "@/lib/data/access-control";
+import { readPlatformPermission } from "@/lib/data/access-control";
+import { getRequestAuth, getRequestUser } from "@/lib/supabase/request-user";
+import { AuthUnavailableError } from "@/lib/auth/unavailable-error";
+import { REQUESTED_PATH_HEADER, loginPath, returnPath } from "@/lib/auth/requested-path";
+import { isAccessCheckUnavailable } from "@/lib/utils/supabase-errors";
+import { withTimeout } from "@/lib/utils/with-timeout";
 import type { Locale } from "@/lib/i18n/config";
 import type { PlatformPermissionKey } from "@/types";
 
@@ -22,14 +30,25 @@ import type { PlatformPermissionKey } from "@/types";
  */
 export async function getHeaderUser(): Promise<HeaderUser | null> {
   if (!isSupabaseConfigured()) return null;
+  // The layout awaits this BEFORE the page's loading shell can stream, so a
+  // slow Supabase Auth response used to hold every page (measured ~25 s on a
+  // cold test backend). Capped like middleware's own check. Fails closed: an auth
+  // error or timeout shows the signed-OUT header (unexpected exceptions propagate) — display only, never used
+  // for authorization; pages still enforce access via requireUser & co., and
+  // the client hook (use-header-user.ts) re-checks the session after mount.
+  return withTimeout(resolveHeaderUser(), HEADER_AUTH_TIMEOUT_MS, null);
+}
 
-  const supabase = await createClient();
-  const {
-    data: { user: authUser },
-  } = await supabase.auth.getUser();
+/** Same budget middleware uses for its own auth check (lib/supabase/middleware.ts). */
+export const HEADER_AUTH_TIMEOUT_MS = 5000;
 
+async function resolveHeaderUser(): Promise<HeaderUser | null> {
+  // Shared, request-scoped lookup (see request-user.ts): the page's own
+  // requireUser()/branch checks reuse this same call instead of repeating it.
+  const authUser = await getRequestUser();
   if (!authUser) return null;
 
+  const supabase = await createClient();
   const { data: profile } = await supabase
     .from("profiles")
     .select("full_name, role, avatar_url")
@@ -38,6 +57,42 @@ export async function getHeaderUser(): Promise<HeaderUser | null> {
 
   return toHeaderUser(authUser, profile);
 }
+
+/**
+ * The signed-in user, or nothing past this line: a definite "no session" redirects to sign-in,
+ * returning to the exact page asked for (query string included); "could not check" throws
+ * AuthUnavailableError (translated message + retry, see app/[locale]/error.tsx).
+ */
+async function requireSignedIn(locale: Locale, redirectTo: string): Promise<User> {
+  // Request-scoped shared lookup: the layout's and the page's guards ask Auth once.
+  const auth = await getRequestAuth();
+  if (auth.status === "unavailable") throw new AuthUnavailableError();
+  if (auth.status === "signed_out") {
+    redirect(loginPath(locale, returnPath(redirectTo, headers().get(REQUESTED_PATH_HEADER))));
+  }
+  return auth.user;
+}
+
+/**
+ * profiles.role. A failed lookup is not "no role": it throws instead of reading as "not allowed".
+ * Read once per request: the /admin and /business LAYOUTS check first and render the "could not verify"
+ * view themselves when this fails; their pages then reuse the same answer instead of a second read that
+ * could fail on its own and be thrown from the page body (which crashes production builds, React #310).
+ */
+const getRole = cache(async function _getRole(userId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data, error, status } = await supabase.from("profiles").select("role").eq("id", userId).single();
+  if (isAccessCheckUnavailable(error, status)) throw new AuthUnavailableError();
+  return data?.role ?? null;
+});
+
+/** Active rows of a grant table for this user (team members). Read once per request, like getRole. */
+const activeGrantCount = cache(async function _activeGrantCount(table: "business_access_grants" | "team_platform_permissions", userId: string): Promise<number> {
+  const supabase = await createClient();
+  const { count, error, status } = await supabase.from(table).select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_active", true);
+  if (isAccessCheckUnavailable(error, status)) throw new AuthUnavailableError();
+  return count ?? 0;
+});
 
 /**
  * Requires a signed-in user. Redirects to /auth/login (preserving a
@@ -51,16 +106,7 @@ export async function getHeaderUser(): Promise<HeaderUser | null> {
 export async function requireUser(locale: Locale, redirectTo: string) {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
-  }
-
-  return user;
+  return requireSignedIn(locale, redirectTo);
 }
 
 /**
@@ -70,18 +116,10 @@ export async function requireUser(locale: Locale, redirectTo: string) {
 export async function requireOwner(locale: Locale, redirectTo: string) {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireSignedIn(locale, redirectTo);
+  const role = await getRole(user.id);
 
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
-  }
-
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-
-  if (profile?.role !== "owner") {
+  if (role !== "owner") {
     redirect(`/${locale}`);
   }
 
@@ -114,22 +152,14 @@ export async function requireListingsAccess(
 ): Promise<{ userId: string; role: "owner" | "business_owner" } | null> {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireSignedIn(locale, redirectTo);
+  const role = await getRole(user.id);
 
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
-  }
-
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-
-  if (profile?.role !== "owner" && profile?.role !== "business_owner") {
+  if (role !== "owner" && role !== "business_owner") {
     redirect(`/${locale}`);
   }
 
-  return { userId: user.id, role: profile.role };
+  return { userId: user.id, role };
 }
 
 /**
@@ -148,26 +178,14 @@ export async function requireBusinessAccess(
 ): Promise<{ userId: string; role: "owner" | "business_owner" | "team_member" } | null> {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireSignedIn(locale, redirectTo);
+  const role = await getRole(user.id);
 
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
+  if (role === "owner" || role === "business_owner") {
+    return { userId: user.id, role };
   }
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-
-  if (profile?.role === "owner" || profile?.role === "business_owner") {
-    return { userId: user.id, role: profile.role };
-  }
-
-  const { count } = await supabase
-    .from("business_access_grants")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", user.id)
-    .eq("is_active", true);
+  const count = await activeGrantCount("business_access_grants", user.id);
 
   if (!count) {
     redirect(`/${locale}`);
@@ -188,19 +206,12 @@ export async function requireBusinessAccess(
 export async function requirePlatformPermission(locale: Locale, redirectTo: string, permission: PlatformPermissionKey) {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireSignedIn(locale, redirectTo);
+  if ((await getRole(user.id)) === "owner") return user;
 
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
-  }
-
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-  if (profile?.role === "owner") return user;
-
-  if (await hasPlatformPermission(user.id, permission)) return user;
+  const granted = await readPlatformPermission(user.id, permission);
+  if (granted === "allowed") return user;
+  if (granted === "unavailable") throw new AuthUnavailableError();
 
   redirect(`/${locale}`);
 }
@@ -223,26 +234,14 @@ export async function requireAdminAreaAccess(
 ): Promise<{ userId: string; role: "owner" | "business_owner" | "team_member" } | null> {
   if (!isSupabaseConfigured()) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireSignedIn(locale, redirectTo);
+  const role = await getRole(user.id);
 
-  if (!user) {
-    redirect(`/${locale}/auth/login?next=${encodeURIComponent(redirectTo)}`);
+  if (role === "owner" || role === "business_owner") {
+    return { userId: user.id, role };
   }
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
-
-  if (profile?.role === "owner" || profile?.role === "business_owner") {
-    return { userId: user.id, role: profile.role };
-  }
-
-  const { count } = await supabase
-    .from("team_platform_permissions")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", user.id)
-    .eq("is_active", true);
+  const count = await activeGrantCount("team_platform_permissions", user.id);
 
   if (!count) {
     redirect(`/${locale}`);
